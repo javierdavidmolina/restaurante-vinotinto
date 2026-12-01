@@ -1,0 +1,670 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\User;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
+
+class VinotintoApiController extends Controller
+{
+    private const CATEGORIES = ['Entradas', 'Platos fuertes', 'Bebidas', 'Postres'];
+    private const TIME_SLOTS = ['12:00', '14:00', '16:00', '18:00', '20:00'];
+    private const TICKET_MOTIVES = [
+        'Interna' => [
+            'Falla en el sistema o en la tablet',
+            'Producto agotado',
+            'Falla de un equipo de cocina (estufa, nevera, freidora)',
+            'Retraso en la cocina',
+            'Problema con el datáfono o la caja',
+            'Mesa o reserva mal asignada',
+            'Otro',
+        ],
+        'De cliente' => [
+            'Demora en la atención',
+            'Error en el pedido',
+            'La cuenta no coincide con lo consumido',
+            'Problema con el pago',
+            'Mala atención del personal',
+            'Problema con una reserva',
+            'Otro',
+        ],
+    ];
+
+    public function session(): JsonResponse
+    {
+        $user = Auth::user();
+
+        return response()->json([
+            'user' => $user ? $this->userPayload($user) : null,
+            'csrf_token' => csrf_token(),
+        ]);
+    }
+
+    public function login(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'usuario' => ['required', 'string', 'max:40'],
+            'password' => ['required', 'string', 'max:255'],
+        ]);
+        $key = strtolower($validated['usuario']).'|'.$request->ip();
+
+        if (RateLimiter::tooManyAttempts($key, 5)) {
+            return response()->json([
+                'message' => 'Demasiados intentos. Espera un minuto e inténtalo de nuevo.',
+            ], 429);
+        }
+
+        $user = User::with('role')
+            ->where('usuario', strtolower($validated['usuario']))
+            ->where('activo', true)
+            ->first();
+
+        if (!$user || !Hash::check($validated['password'], $user->password_hash)) {
+            RateLimiter::hit($key, 60);
+            return response()->json(['message' => 'Usuario o contraseña incorrectos.'], 401);
+        }
+
+        RateLimiter::clear($key);
+        Auth::login($user);
+        $request->session()->regenerate();
+
+        return response()->json([
+            'user' => $this->userPayload($user),
+            'csrf_token' => csrf_token(),
+        ]);
+    }
+
+    public function logout(Request $request): JsonResponse
+    {
+        Auth::logout();
+        $request->session()->invalidate();
+        $request->session()->regenerateToken();
+
+        return response()->json(['csrf_token' => csrf_token()]);
+    }
+
+    public function data(Request $request, string $resource): JsonResponse
+    {
+        $items = $this->resourceData($request->user(), $resource);
+
+        return response()->json(['items' => $items]);
+    }
+
+    public function sync(Request $request, string $resource): JsonResponse
+    {
+        $payload = $request->validate([
+            'upsert' => ['present', 'array'],
+            'upsert.*' => ['required', 'array'],
+            'delete' => ['present', 'array'],
+            'delete.*' => ['string', 'max:100'],
+        ]);
+
+        $mappings = match ($resource) {
+            'menu' => $this->syncMenu($request, $payload),
+            'pedidos' => $this->syncOrders($request, $payload),
+            'reservas' => $this->syncReservations($request, $payload),
+            'novedades' => $this->syncNotices($request, $payload),
+            default => abort(404, 'Recurso no encontrado.'),
+        };
+
+        return response()->json([
+            'items' => $this->resourceData($request->user(), $resource),
+            'mappings' => $mappings,
+        ]);
+    }
+
+    public function dashboard(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $readyOrders = DB::table('Pedido')
+            ->where('estado', 'Listo')
+            ->where('usuario', $user->usuario)
+            ->orderByDesc('hora_finalizacion')
+            ->limit(5)
+            ->get()
+            ->map(fn ($order) => [
+                'id' => $order->id_pedido,
+                'numero' => $order->numero,
+                'mesa' => $order->mesa,
+                'usuario' => $order->usuario,
+                'estado' => $order->estado,
+                'horaFinalizacion' => $order->hora_finalizacion,
+            ]);
+
+        return response()->json([
+            'pedidosActivos' => DB::table('Pedido')
+                ->whereIn('estado', ['En cocina', 'Listo'])->count(),
+            'reservasHoy' => DB::table('Reserva')
+                ->whereDate('fecha', now()->toDateString())
+                ->where('estado', 'Confirmada')
+                ->count(),
+            'novedadesAbiertas' => DB::table('Novedad')
+                ->whereIn('estado', ['Abierta', 'En gestión'])->count(),
+            'pedidosListos' => $readyOrders,
+        ]);
+    }
+
+    private function userPayload(User $user): array
+    {
+        $user->loadMissing('role');
+
+        return [
+            'usuario' => $user->usuario,
+            'nombre' => $user->nombre,
+            'rol' => $user->role->nombre,
+        ];
+    }
+
+    private function resourceData(User $user, string $resource): array
+    {
+        $allowedRoles = match ($resource) {
+            'menu' => ['Administrador', 'Mesero'],
+            'pedidos' => ['Administrador', 'Mesero', 'Chef'],
+            'reservas' => ['Administrador', 'Mesero'],
+            'novedades' => ['Mesero', 'Chef'],
+            default => abort(404, 'Recurso no encontrado.'),
+        };
+        abort_unless(in_array($user->role->nombre, $allowedRoles, true), 403);
+
+        return match ($resource) {
+            'menu' => $this->menuData(),
+            'pedidos' => $this->orderData($user),
+            'reservas' => $this->reservationData(),
+            'novedades' => $this->noticeData(),
+            default => abort(404, 'Recurso no encontrado.'),
+        };
+    }
+
+    private function menuData(): array
+    {
+        return DB::table('Producto')
+            ->where('activo', true)
+            ->orderByRaw(
+                "CASE categoria WHEN 'Entradas' THEN 1 WHEN 'Platos fuertes' THEN 2
+                WHEN 'Bebidas' THEN 3 WHEN 'Postres' THEN 4 ELSE 5 END"
+            )
+            ->orderBy('nombre')
+            ->get()
+            ->map(fn ($product) => [
+                'id' => $product->id_producto,
+                'categoria' => $product->categoria,
+                'nombre' => $product->nombre,
+                'descripcion' => $product->descripcion,
+                'precio' => (int) $product->precio,
+            ])
+            ->all();
+    }
+
+    private function orderData(User $user): array
+    {
+        $query = DB::table('Pedido')->orderByDesc('hora_entrada')->orderByDesc('numero');
+        if ($user->role->nombre === 'Mesero') {
+            $query->where('usuario', $user->usuario);
+        }
+
+        return $query->get()->map(function ($order) {
+            $items = DB::table('Detalle_Pedido')
+                ->where('id_pedido', $order->id_pedido)
+                ->orderBy('id_detalle_pedido')
+                ->get()
+                ->map(fn ($item) => [
+                    'platoId' => $item->plato_id,
+                    'nombre' => $item->nombre_plato,
+                    'categoria' => $item->categoria,
+                    'precio' => (int) $item->precio_unitario,
+                    'cantidad' => (int) $item->cantidad,
+                ])
+                ->all();
+
+            return [
+                'id' => $order->id_pedido,
+                'numero' => (int) $order->numero,
+                'mesa' => (int) $order->mesa,
+                'usuario' => $order->usuario,
+                'estado' => $order->estado,
+                'horaEntrada' => $order->hora_entrada,
+                'horaFinalizacion' => $order->hora_finalizacion,
+                'actualizadoEn' => $order->actualizado_en,
+                'items' => $items,
+                'total' => (int) $order->total,
+            ];
+        })->all();
+    }
+
+    private function reservationData(): array
+    {
+        return DB::table('Reserva')
+            ->join('Mesa', 'Reserva.mesa', '=', 'Mesa.numero')
+            ->orderBy('fecha')
+            ->orderBy('hora')
+            ->get([
+                'Reserva.*',
+                'Mesa.capacidad as capacidad_mesa',
+            ])
+            ->map(fn ($reservation) => [
+                'id' => $reservation->id_reserva,
+                'nombre' => $reservation->nombre,
+                'fecha' => $reservation->fecha,
+                'hora' => substr($reservation->hora, 0, 5),
+                'personas' => (int) $reservation->personas,
+                'mesa' => (int) $reservation->mesa,
+                'capacidadMesa' => (int) $reservation->capacidad_mesa,
+                'duracionMinutos' => (int) $reservation->duracion_minutos,
+                'estado' => $reservation->estado,
+                'usuario' => $reservation->usuario,
+                'creadaEn' => $reservation->creada_en,
+                'actualizadaEn' => $reservation->actualizada_en,
+                'canceladaEn' => $reservation->cancelada_en,
+            ])
+            ->all();
+    }
+
+    private function noticeData(): array
+    {
+        return DB::table('Novedad')->orderByDesc('fecha_hora')->get()->map(fn ($notice) => [
+            'ticket' => $notice->ticket,
+            'tipo' => $notice->tipo,
+            'motivo' => $notice->motivo,
+            'descripcion' => $notice->descripcion,
+            'prioridad' => $notice->prioridad,
+            'estado' => $notice->estado,
+            'usuario' => $notice->usuario,
+            'rol' => $notice->rol_registro,
+            'fechaHora' => $notice->fecha_hora,
+            'actualizadaEn' => $notice->actualizada_en,
+            'estadoActualizadoEn' => $notice->estado_actualizado_en,
+        ])->all();
+    }
+
+    private function syncMenu(Request $request, array $payload): array
+    {
+        $this->requireRoles($request, ['Administrador']);
+        if ($payload['delete']) {
+            throw ValidationException::withMessages([
+                'delete' => 'La carta no permite eliminar platos.',
+            ]);
+        }
+
+        foreach ($payload['upsert'] as $item) {
+            $existing = DB::table('Producto')->where('id_producto', $item['id'] ?? '')->first();
+            $rules = [
+                'id' => ['required', 'string', 'max:100'],
+                'nombre' => ['required', 'string', 'max:80'],
+                'descripcion' => ['required', 'string', 'max:240'],
+            ];
+            if (!$existing) {
+                $rules += [
+                    'categoria' => ['required', Rule::in(self::CATEGORIES)],
+                    'precio' => ['required', 'integer', 'min:1', 'max:999999999999'],
+                ];
+            }
+            $validated = Validator::make($item, $rules)->validate();
+
+            if ($existing) {
+                DB::table('Producto')->where('id_producto', $validated['id'])->update([
+                    'nombre' => $validated['nombre'],
+                    'descripcion' => $validated['descripcion'],
+                    'actualizado_en' => now(),
+                ]);
+                continue;
+            }
+
+            DB::table('Producto')->insert([
+                'id_producto' => $validated['id'],
+                'categoria' => $validated['categoria'],
+                'nombre' => $validated['nombre'],
+                'descripcion' => $validated['descripcion'],
+                'precio' => $validated['precio'],
+                'activo' => true,
+                'creado_en' => now(),
+                'actualizado_en' => now(),
+            ]);
+        }
+
+        return [];
+    }
+
+    private function syncOrders(Request $request, array $payload): array
+    {
+        $user = $request->user();
+        $role = $user->role->nombre;
+        if (!in_array($role, ['Administrador', 'Mesero', 'Chef'], true)) {
+            abort(403);
+        }
+        if ($payload['delete']) {
+            throw ValidationException::withMessages([
+                'delete' => 'Los pedidos no se eliminan desde la aplicación.',
+            ]);
+        }
+
+        DB::transaction(function () use ($payload, $user, $role) {
+            foreach ($payload['upsert'] as $item) {
+                $validated = Validator::make($item, [
+                    'id' => ['required', 'string', 'max:100'],
+                    'mesa' => ['required', 'integer', 'between:1,10'],
+                    'estado' => ['required', Rule::in(['En cocina', 'Listo'])],
+                    'items' => ['required', 'array', 'min:1'],
+                    'items.*.platoId' => ['required', 'string', 'max:100'],
+                    'items.*.cantidad' => ['required', 'integer', 'min:1', 'max:1000'],
+                ])->validate();
+
+                $current = DB::table('Pedido')
+                    ->where('id_pedido', $validated['id'])
+                    ->lockForUpdate()
+                    ->first();
+
+                if (!$current) {
+                    if (!in_array($role, ['Administrador', 'Mesero'], true)
+                        || $validated['estado'] !== 'En cocina') {
+                        abort(403, 'No puedes crear pedidos desde esta pantalla.');
+                    }
+                    $this->storeNewOrder($validated, $user);
+                    continue;
+                }
+
+                if ($current->estado === 'Listo') {
+                    throw ValidationException::withMessages([
+                        'estado' => 'Un pedido listo ya no se puede modificar.',
+                    ]);
+                }
+
+                if ($validated['estado'] === 'Listo') {
+                    if (!in_array($role, ['Administrador', 'Chef'], true)) {
+                        abort(403, 'Solo cocina puede marcar un pedido como listo.');
+                    }
+                    DB::table('Pedido')->where('id_pedido', $current->id_pedido)->update([
+                        'estado' => 'Listo',
+                        'hora_finalizacion' => now(),
+                    ]);
+                    continue;
+                }
+
+                if (!in_array($role, ['Administrador', 'Mesero'], true)
+                    || $current->usuario !== $user->usuario) {
+                    abort(403, 'Solo puedes editar tus propios pedidos.');
+                }
+
+                $this->replaceOrderItems($current, $validated);
+                DB::table('Pedido')->where('id_pedido', $current->id_pedido)->update([
+                    'mesa' => $validated['mesa'],
+                    'total' => $this->orderTotal($current->id_pedido),
+                    'actualizado_en' => now(),
+                ]);
+            }
+        });
+
+        return [];
+    }
+
+    private function storeNewOrder(array $order, User $user): void
+    {
+        $id = $order['id'];
+        $items = $this->validatedOrderItems($order['items'], []);
+        $total = array_sum(array_map(
+            fn ($item) => $item['precio_unitario'] * $item['cantidad'],
+            $items
+        ));
+
+        DB::table('Pedido')->insert([
+            'id_pedido' => $id,
+            'numero' => $this->nextOrderNumber(),
+            'mesa' => $order['mesa'],
+            'usuario' => $user->usuario,
+            'estado' => 'En cocina',
+            'hora_entrada' => now(),
+            'total' => $total,
+        ]);
+        DB::table('Detalle_Pedido')->insert(array_map(
+            fn ($item) => array_merge($item, ['id_pedido' => $id]),
+            $items
+        ));
+    }
+
+    private function replaceOrderItems(object $current, array $order): void
+    {
+        $previousItems = DB::table('Detalle_Pedido')
+            ->where('id_pedido', $current->id_pedido)
+            ->get()
+            ->keyBy('plato_id')
+            ->all();
+        $items = $this->validatedOrderItems($order['items'], $previousItems);
+
+        DB::table('Detalle_Pedido')->where('id_pedido', $current->id_pedido)->delete();
+        DB::table('Detalle_Pedido')->insert(array_map(
+            fn ($item) => array_merge($item, ['id_pedido' => $current->id_pedido]),
+            $items
+        ));
+    }
+
+    private function validatedOrderItems(array $items, array $previousItems): array
+    {
+        $validated = [];
+        foreach ($items as $item) {
+            $productId = $item['platoId'];
+            $previous = $previousItems[$productId] ?? null;
+
+            if ($previous) {
+                $product = [
+                    'plato_id' => $previous->plato_id,
+                    'nombre_plato' => $previous->nombre_plato,
+                    'categoria' => $previous->categoria,
+                    'precio_unitario' => (int) $previous->precio_unitario,
+                ];
+            } else {
+                $product = DB::table('Producto')
+                    ->where('id_producto', $productId)
+                    ->where('activo', true)
+                    ->first();
+                if (!$product) {
+                    throw ValidationException::withMessages([
+                        'items' => 'Uno de los platos ya no está disponible en la carta.',
+                    ]);
+                }
+                $product = [
+                    'plato_id' => $product->id_producto,
+                    'nombre_plato' => $product->nombre,
+                    'categoria' => $product->categoria,
+                    'precio_unitario' => (int) $product->precio,
+                ];
+            }
+
+            $validated[] = $product + ['cantidad' => $item['cantidad']];
+        }
+
+        return $validated;
+    }
+
+    private function orderTotal(string $orderId): int
+    {
+        return (int) DB::table('Detalle_Pedido')
+            ->where('id_pedido', $orderId)
+            ->sum(DB::raw('cantidad * precio_unitario'));
+    }
+
+    private function syncReservations(Request $request, array $payload): array
+    {
+        $this->requireRoles($request, ['Administrador', 'Mesero']);
+
+        DB::transaction(function () use ($request, $payload) {
+            foreach ($payload['delete'] as $id) {
+                DB::table('Reserva')->where('id_reserva', $id)->delete();
+            }
+
+            foreach ($payload['upsert'] as $item) {
+                $validated = Validator::make($item, [
+                    'id' => ['required', 'string', 'max:100'],
+                    'nombre' => ['required', 'string', 'max:80'],
+                    'fecha' => ['required', 'date_format:Y-m-d'],
+                    'hora' => ['required', Rule::in(self::TIME_SLOTS)],
+                    'personas' => ['required', 'integer', 'between:1,12'],
+                    'mesa' => ['required', 'integer', 'between:1,10'],
+                    'estado' => ['required', Rule::in(['Confirmada', 'Cancelada'])],
+                ])->validate();
+
+                $current = DB::table('Reserva')
+                    ->where('id_reserva', $validated['id'])
+                    ->lockForUpdate()
+                    ->first();
+                $capacity = DB::table('Mesa')->where('numero', $validated['mesa'])->value('capacidad');
+                if (!$capacity || $validated['personas'] > $capacity) {
+                    throw ValidationException::withMessages([
+                        'personas' => 'La mesa no tiene capacidad para ese grupo.',
+                    ]);
+                }
+
+                if ($validated['estado'] === 'Confirmada') {
+                    $conflict = DB::table('Reserva')
+                        ->where('mesa', $validated['mesa'])
+                        ->where('fecha', $validated['fecha'])
+                        ->where('hora', $validated['hora'])
+                        ->where('estado', 'Confirmada')
+                        ->when($current, fn ($query) => $query->where('id_reserva', '<>', $current->id_reserva))
+                        ->exists();
+                    if ($conflict) {
+                        throw ValidationException::withMessages([
+                            'hora' => 'La mesa ya está reservada en ese horario.',
+                        ]);
+                    }
+                }
+
+                $values = [
+                    'nombre' => $validated['nombre'],
+                    'fecha' => $validated['fecha'],
+                    'hora' => $validated['hora'].':00',
+                    'personas' => $validated['personas'],
+                    'mesa' => $validated['mesa'],
+                    'duracion_minutos' => 120,
+                    'estado' => $validated['estado'],
+                    'usuario' => $current?->usuario ?? $request->user()->usuario,
+                    'actualizada_en' => $current ? now() : null,
+                    'cancelada_en' => $validated['estado'] === 'Cancelada'
+                        ? ($current?->cancelada_en ?? now())
+                        : null,
+                ];
+
+                if ($current) {
+                    DB::table('Reserva')->where('id_reserva', $current->id_reserva)->update($values);
+                } else {
+                    DB::table('Reserva')->insert($values + [
+                        'id_reserva' => $validated['id'],
+                        'creada_en' => now(),
+                    ]);
+                }
+            }
+        });
+
+        return [];
+    }
+
+    private function syncNotices(Request $request, array $payload): array
+    {
+        $user = $request->user();
+        $role = $user->role->nombre;
+        $this->requireRoles($request, ['Mesero', 'Chef']);
+        if ($payload['delete']) {
+            throw ValidationException::withMessages([
+                'delete' => 'Los tickets se conservan para su seguimiento.',
+            ]);
+        }
+
+        return DB::transaction(function () use ($payload, $user, $role) {
+            $mappings = [];
+            foreach ($payload['upsert'] as $item) {
+                $validated = Validator::make($item, [
+                    'ticket' => ['required', 'regex:/^NOV-\d{3,}$/', 'max:20'],
+                    'tipo' => ['required', Rule::in(array_keys(self::TICKET_MOTIVES))],
+                    'motivo' => ['required', 'string', 'max:120'],
+                    'descripcion' => ['nullable', 'string', 'max:1000'],
+                    'prioridad' => ['required', Rule::in(['Alta', 'Media', 'Baja'])],
+                    'estado' => ['required', Rule::in(['Abierta', 'En gestión', 'Resuelta'])],
+                ])->validate();
+
+                if (!in_array($validated['motivo'], self::TICKET_MOTIVES[$validated['tipo']], true)) {
+                    throw ValidationException::withMessages([
+                        'motivo' => 'El motivo no corresponde al tipo de novedad.',
+                    ]);
+                }
+
+                $current = DB::table('Novedad')->where('ticket', $validated['ticket'])->first();
+                if (!$current) {
+                    $originalTicket = $validated['ticket'];
+                    $validated['ticket'] = $this->nextTicketCode();
+                    $mappings[$originalTicket] = $validated['ticket'];
+                    DB::table('Novedad')->insert([
+                        'ticket' => $validated['ticket'],
+                        'tipo' => $validated['tipo'],
+                        'motivo' => $validated['motivo'],
+                        'descripcion' => $validated['descripcion'] ?? '',
+                        'prioridad' => $validated['prioridad'],
+                        'estado' => 'Abierta',
+                        'usuario' => $user->usuario,
+                        'rol_registro' => $role,
+                        'fecha_hora' => now(),
+                    ]);
+                    continue;
+                }
+
+                DB::table('Novedad')->where('ticket', $validated['ticket'])->update([
+                    'tipo' => $validated['tipo'],
+                    'motivo' => $validated['motivo'],
+                    'descripcion' => $validated['descripcion'] ?? '',
+                    'prioridad' => $validated['prioridad'],
+                    'estado' => $validated['estado'],
+                    'actualizada_en' => now(),
+                    'estado_actualizado_en' => $current->estado === $validated['estado']
+                        ? $current->estado_actualizado_en
+                        : now(),
+                ]);
+            }
+
+            return $mappings;
+        });
+    }
+
+    private function nextTicketCode(): string
+    {
+        $sequence = DB::table('Secuencia')->where('nombre', 'ticket')->lockForUpdate()->first();
+        if (!$sequence) {
+            DB::table('Secuencia')->insertOrIgnore(['nombre' => 'ticket', 'valor' => 0]);
+            $sequence = DB::table('Secuencia')->where('nombre', 'ticket')->lockForUpdate()->first();
+        }
+
+        $highestStored = (int) DB::table('Novedad')
+            ->selectRaw("COALESCE(MAX(CAST(SUBSTRING(ticket, 5) AS UNSIGNED)), 0) AS max_ticket")
+            ->value('max_ticket');
+        $number = max((int) $sequence->valor, $highestStored) + 1;
+        DB::table('Secuencia')->where('nombre', 'ticket')->update(['valor' => $number]);
+
+        return 'NOV-'.str_pad((string) $number, 3, '0', STR_PAD_LEFT);
+    }
+
+    private function nextOrderNumber(): int
+    {
+        $sequence = DB::table('Secuencia')->where('nombre', 'pedido')->lockForUpdate()->first();
+        if (!$sequence) {
+            DB::table('Secuencia')->insertOrIgnore(['nombre' => 'pedido', 'valor' => 0]);
+            $sequence = DB::table('Secuencia')->where('nombre', 'pedido')->lockForUpdate()->first();
+        }
+
+        $number = max(
+            (int) $sequence->valor,
+            (int) DB::table('Pedido')->max('numero')
+        ) + 1;
+        DB::table('Secuencia')->where('nombre', 'pedido')->update(['valor' => $number]);
+
+        return $number;
+    }
+
+    private function requireRoles(Request $request, array $roles): void
+    {
+        abort_unless(in_array($request->user()->role->nombre, $roles, true), 403);
+    }
+}
