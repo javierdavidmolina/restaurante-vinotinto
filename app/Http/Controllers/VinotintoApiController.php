@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -15,6 +16,7 @@ use Illuminate\Validation\ValidationException;
 
 class VinotintoApiController extends Controller
 {
+    private const REPORT_TIMEZONE = 'America/Bogota';
     private const CATEGORIES = ['Entradas', 'Platos fuertes', 'Bebidas', 'Postres'];
     private const TIME_SLOTS = ['12:00', '14:00', '16:00', '18:00', '20:00'];
     private const TICKET_MOTIVES = [
@@ -124,6 +126,8 @@ class VinotintoApiController extends Controller
     public function dashboard(Request $request): JsonResponse
     {
         $user = $request->user();
+        $today = CarbonImmutable::now(self::REPORT_TIMEZONE)->toDateString();
+        [$dayStart, $dayEnd] = $this->utcDateBounds($today, $today);
         $readyOrders = DB::table('Pedido')
             ->where('estado', 'Listo')
             ->where('usuario', $user->usuario)
@@ -138,6 +142,15 @@ class VinotintoApiController extends Controller
                 'estado' => $order->estado,
                 'horaFinalizacion' => $order->hora_finalizacion,
             ]);
+        $dailySales = null;
+        if ($user->role->nombre === 'Administrador') {
+            $dailySales = (float) DB::table('Pago')
+                ->join('Pedido', 'Pago.id_pedido', '=', 'Pedido.id_pedido')
+                ->where('Pedido.estado_cuenta', 'cerrada')
+                ->where('Pedido.fecha_cierre', '>=', $dayStart)
+                ->where('Pedido.fecha_cierre', '<', $dayEnd)
+                ->sum('Pago.monto');
+        }
 
         return response()->json([
             'pedidosActivos' => DB::table('Pedido')
@@ -149,6 +162,7 @@ class VinotintoApiController extends Controller
             'novedadesAbiertas' => DB::table('Novedad')
                 ->whereIn('estado', ['Abierta', 'En gestión'])->count(),
             'pedidosListos' => $readyOrders,
+            'ventasDelDia' => $dailySales,
         ]);
     }
 
@@ -200,6 +214,125 @@ class VinotintoApiController extends Controller
                 'precio' => (int) $product->precio,
                 'activo' => (bool) $validated['activo'],
             ],
+        ]);
+    }
+
+    public function salesHistory(Request $request): JsonResponse
+    {
+        $this->requireRoles($request, ['Administrador', 'Mesero']);
+
+        $validated = $request->validate([
+            'fecha_desde' => ['nullable', 'date_format:Y-m-d'],
+            'fecha_hasta' => ['nullable', 'date_format:Y-m-d'],
+            'metodo_pago' => ['nullable', Rule::in(['efectivo', 'tarjeta'])],
+        ]);
+        $today = CarbonImmutable::now(self::REPORT_TIMEZONE)->toDateString();
+        $startDate = $validated['fecha_desde'] ?? $today;
+        $endDate = $validated['fecha_hasta'] ?? $today;
+        if ($endDate < $startDate) {
+            throw ValidationException::withMessages([
+                'fecha_hasta' => 'La fecha final debe ser igual o posterior a la fecha inicial.',
+            ]);
+        }
+
+        [$startUtc, $endUtc] = $this->utcDateBounds($startDate, $endDate);
+        $user = $request->user();
+        $query = DB::table('Pedido')
+            ->where('estado_cuenta', 'cerrada')
+            ->whereNotNull('fecha_cierre')
+            ->where('fecha_cierre', '>=', $startUtc)
+            ->where('fecha_cierre', '<', $endUtc);
+
+        if ($validated['metodo_pago'] ?? null) {
+            $method = $validated['metodo_pago'];
+            $query->whereExists(function ($subquery) use ($method) {
+                $subquery->selectRaw('1')
+                    ->from('Pago as pago_filtro_metodo')
+                    ->whereColumn('pago_filtro_metodo.id_pedido', 'Pedido.id_pedido')
+                    ->where('pago_filtro_metodo.metodo_pago', $method);
+            });
+        }
+
+        if ($user->role->nombre === 'Mesero') {
+            $query->whereExists(function ($subquery) use ($user) {
+                $subquery->selectRaw('1')
+                    ->from('Pago as pago_filtro_mesero')
+                    ->whereColumn('pago_filtro_mesero.id_pedido', 'Pedido.id_pedido')
+                    ->where('pago_filtro_mesero.usuario', $user->usuario);
+            });
+        }
+
+        $orders = $query->orderByDesc('fecha_cierre')->orderByDesc('numero')->get();
+        $orderIds = $orders->pluck('id_pedido')->all();
+        $paymentsByOrder = DB::table('Pago')
+            ->whereIn('id_pedido', $orderIds)
+            ->orderBy('fecha_pago')
+            ->orderBy('id_pago')
+            ->get()
+            ->groupBy('id_pedido');
+        $detailsByOrder = DB::table('Detalle_Pedido')
+            ->whereIn('id_pedido', $orderIds)
+            ->orderBy('id_detalle_pedido')
+            ->get()
+            ->groupBy('id_pedido');
+
+        $summaryPayments = $paymentsByOrder->flatten(1)->filter(function ($payment) use ($user) {
+            return $user->role->nombre !== 'Mesero' || $payment->usuario === $user->usuario;
+        });
+
+        return response()->json([
+            'filtros' => [
+                'fechaDesde' => $startDate,
+                'fechaHasta' => $endDate,
+                'metodoPago' => $validated['metodo_pago'] ?? '',
+            ],
+            'resumen' => [
+                'totalVendido' => round((float) $summaryPayments->sum('monto'), 2),
+                'cuentasCerradas' => $orders->count(),
+                'efectivo' => round((float) $summaryPayments
+                    ->where('metodo_pago', 'efectivo')
+                    ->sum('monto'), 2),
+                'tarjeta' => round((float) $summaryPayments
+                    ->where('metodo_pago', 'tarjeta')
+                    ->sum('monto'), 2),
+            ],
+            'items' => $orders->map(function ($order) use ($paymentsByOrder, $detailsByOrder) {
+                $payments = collect($paymentsByOrder->get($order->id_pedido, []));
+                $discount = (float) $order->descuento;
+                $totalAfterDiscount = $this->discountedOrderTotal((float) $order->total, $discount);
+                $paid = round((float) $payments->sum('monto'), 2);
+
+                return [
+                    'id' => $order->id_pedido,
+                    'numero' => (int) $order->numero,
+                    'mesa' => (int) $order->mesa,
+                    'fechaCierre' => $this->utcTimestampForDisplay($order->fecha_cierre),
+                    'estadoCocina' => $order->estado,
+                    'total' => (int) $order->total,
+                    'descuento' => $discount,
+                    'totalConDescuento' => $totalAfterDiscount,
+                    'totalPagado' => $paid,
+                    'saldo' => round(max(0, $totalAfterDiscount - $paid), 2),
+                    'metodos' => $payments->pluck('metodo_pago')->unique()->values()->all(),
+                    'cobradores' => $payments->pluck('usuario')->unique()->values()->all(),
+                    'pagos' => $payments->map(fn ($payment) => [
+                        'metodo' => $payment->metodo_pago,
+                        'monto' => (float) $payment->monto,
+                        'esAbono' => (bool) $payment->es_abono,
+                        'fechaPago' => $this->utcTimestampForDisplay($payment->fecha_pago),
+                        'usuario' => $payment->usuario,
+                    ])->all(),
+                    'items' => collect($detailsByOrder->get($order->id_pedido, []))
+                        ->map(fn ($item) => [
+                            'nombre' => $item->nombre_plato,
+                            'categoria' => $item->categoria,
+                            'cantidad' => (int) $item->cantidad,
+                            'precio' => (int) $item->precio_unitario,
+                            'subtotal' => (float) $item->subtotal,
+                        ])
+                        ->all(),
+                ];
+            })->all(),
         ]);
     }
 
@@ -737,6 +870,27 @@ class VinotintoApiController extends Controller
     private function discountedOrderTotal(float $total, float $discount): float
     {
         return round($total * (1 - $discount / 100), 0, PHP_ROUND_HALF_UP);
+    }
+
+    private function utcDateBounds(string $startDate, string $endDate): array
+    {
+        $start = CarbonImmutable::createFromFormat('!Y-m-d', $startDate, self::REPORT_TIMEZONE)
+            ->setTimezone('UTC');
+        $endExclusive = CarbonImmutable::createFromFormat('!Y-m-d', $endDate, self::REPORT_TIMEZONE)
+            ->addDay()
+            ->setTimezone('UTC');
+
+        return [
+            $start->format('Y-m-d H:i:s'),
+            $endExclusive->format('Y-m-d H:i:s'),
+        ];
+    }
+
+    private function utcTimestampForDisplay(?string $timestamp): ?string
+    {
+        return $timestamp
+            ? CarbonImmutable::parse($timestamp, 'UTC')->utc()->toIso8601String()
+            : null;
     }
 
     private function syncReservations(Request $request, array $payload): array

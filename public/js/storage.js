@@ -79,6 +79,17 @@
     });
   }
 
+  async function getSalesHistory(filters) {
+    const parameters = new URLSearchParams();
+    Object.keys(filters || {}).forEach(function (key) {
+      if (filters[key] !== undefined && filters[key] !== null && filters[key] !== "") {
+        parameters.set(key, filters[key]);
+      }
+    });
+    const query = parameters.toString();
+    return request("GET", "/api/historial" + (query ? "?" + query : ""));
+  }
+
   async function fetchResource(key) {
     const resource = RESOURCES[key];
     if (!resource) throw new Error("Recurso de datos desconocido.");
@@ -180,6 +191,7 @@
     registerPayment: registerPayment,
     getProducts: getProducts,
     setProductActive: setProductActive,
+    getSalesHistory: getSalesHistory,
     login: login,
     logout: logout,
     load: load

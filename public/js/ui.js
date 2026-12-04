@@ -7,8 +7,8 @@
     novedades: "vinotinto_novedades"
   });
   const ROLE_PAGES = Object.freeze({
-    "Administrador": ["inicio", "pedidos", "cocina", "reservas", "pagos", "menu"],
-    "Mesero": ["inicio", "pedidos", "reservas", "novedades", "pagos"],
+    "Administrador": ["inicio", "pedidos", "cocina", "reservas", "pagos", "menu", "historial"],
+    "Mesero": ["inicio", "pedidos", "reservas", "novedades", "pagos", "historial"],
     "Chef": ["inicio", "cocina", "novedades"]
   });
   const NAV_ITEMS = Object.freeze([
@@ -18,7 +18,8 @@
     { id: "reservas", label: "Reservas", href: "reservas.html", icon: "M4 5h16v15H4zM8 3v4m8-4v4M4 10h16m-8 3v4m-2-2h4" },
     { id: "novedades", label: "Novedades", href: "novedades.html", icon: "M12 3 2.8 20h18.4L12 3Zm0 6v5m0 3h.01" },
     { id: "pagos", label: "Pagos", href: "pagos.html", icon: "M3 6h18v12H3zM3 10h18m-14 4h4" },
-    { id: "menu", label: "Menú", href: "menu.html", icon: "M4 5h16M4 10h16M4 15h10m-10 4h16" }
+    { id: "menu", label: "Menú", href: "menu.html", icon: "M4 5h16M4 10h16M4 15h10m-10 4h16" },
+    { id: "historial", label: "Historial", href: "historial.html", icon: "M3 12a9 9 0 1 0 2.64-6.36L3 8m0-5v5h5m4-1v5l3 2" }
   ]);
 
   let errorRedirectStarted = false;
@@ -208,6 +209,14 @@
     document.getElementById("resumen-pedidos").textContent = summary.pedidosActivos;
     document.getElementById("resumen-reservas").textContent = summary.reservasHoy;
     document.getElementById("resumen-novedades").textContent = summary.novedadesAbiertas;
+    const salesCard = document.getElementById("resumen-ventas-card");
+    const adminDashboard = session.rol === "Administrador";
+    salesCard.hidden = !adminDashboard;
+    document.querySelector(".resumen-grid").classList.toggle("resumen-grid--admin", adminDashboard);
+    if (adminDashboard) {
+      document.getElementById("resumen-ventas").textContent =
+        "$" + new Intl.NumberFormat("es-CO", { maximumFractionDigits: 2 }).format(Number(summary.ventasDelDia) || 0);
+    }
     document.querySelectorAll("[data-summary-page]").forEach(function (link) {
       link.hidden = !ROLE_PAGES[session.rol].includes(link.dataset.summaryPage);
     });

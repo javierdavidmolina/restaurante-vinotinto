@@ -2,13 +2,6 @@
   "use strict";
 
   const moneyFormatter = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 2 });
-  const dateTimeFormatter = new Intl.DateTimeFormat("es-CO", {
-    day: "2-digit",
-    month: "long",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit"
-  });
   let accounts = [];
   let selectedId = null;
   let busy = false;
@@ -216,62 +209,6 @@
     updateSummary();
   }
 
-  function appendReceiptRow(container, label, value, className) {
-    const row = createElement("div", "pagos-recibo__fila" + (className ? " " + className : ""));
-    row.append(createElement("span", "", label), createElement("strong", "", value));
-    container.append(row);
-  }
-
-  function showReceipt(result, order) {
-    const receipt = document.getElementById("comprobante-contenido");
-    const account = result.cuenta;
-    const payment = result.pago;
-    const paymentDate = payment ? payment.fechaPago : account.fechaCierre;
-    const date = paymentDate ? new Date(paymentDate.replace(" ", "T")) : new Date();
-    receipt.replaceChildren();
-
-    const meta = createElement("div", "pagos-recibo__meta");
-    meta.append(
-      createElement("p", "", "Pedido #" + account.numero + " · Mesa " + account.mesa),
-      createElement("p", "", dateTimeFormatter.format(date)),
-      createElement("p", "", "Estado de cocina: " + account.estadoCocina)
-    );
-    receipt.append(meta);
-
-    const products = createElement("div", "pagos-recibo__productos");
-    (Array.isArray(order.items) ? order.items : []).forEach(function (item) {
-      const row = createElement("div", "pagos-recibo__producto");
-      row.append(
-        createElement("span", "", item.cantidad + " × " + item.nombre),
-        createElement("strong", "", formatCOP(item.subtotal))
-      );
-      products.append(row);
-    });
-    receipt.append(products);
-
-    const amounts = createElement("div", "pagos-recibo__totales");
-    const previousPayments = Math.max(0, Number(account.abonos) - Number(payment ? payment.monto : 0));
-    appendReceiptRow(amounts, "Consumo", formatCOP(account.total));
-    appendReceiptRow(amounts, "Descuento", Number(account.descuento) + "%");
-    appendReceiptRow(amounts, "Total con descuento", formatCOP(account.totalConDescuento));
-    if (previousPayments > 0) appendReceiptRow(amounts, "Abonos anteriores", formatCOP(previousPayments));
-    appendReceiptRow(amounts, payment ? "Pago registrado" : "Cobro", payment ? formatCOP(payment.monto) : "Sin cobro");
-    if (result.cambio > 0) appendReceiptRow(amounts, "Cambio", formatCOP(result.cambio), "pagos-recibo__cambio");
-    appendReceiptRow(amounts, "Saldo", formatCOP(account.saldo), "pagos-recibo__saldo");
-    receipt.append(amounts);
-
-    const footer = createElement("div", "pagos-recibo__pie");
-    footer.append(
-      createElement("p", "", payment ? "Método: " + payment.metodo : "Cuenta cerrada sin cobro"),
-      createElement("p", "", "Atendido por: " + (payment ? payment.usuario : result.cobrador)),
-      createElement("strong", "", "Gracias por visitarnos")
-    );
-    receipt.append(footer);
-
-    const dialog = document.getElementById("pagos-comprobante");
-    if (!dialog.open) dialog.showModal();
-  }
-
   async function submitPayment(event) {
     event.preventDefault();
     if (busy) return;
@@ -319,7 +256,7 @@
       });
 
       if (result.cerrada) {
-        showReceipt(result, account);
+        window.vinotintoComprobante.showPayment(result, account);
         window.vinotintoUI.showToast(
           result.pago ? "Cuenta cerrada y pago registrado." : "Cuenta cerrada sin saldo pendiente."
         );
@@ -368,12 +305,6 @@
     document.getElementById("pagos-recibido").addEventListener("input", updateSummary);
     document.getElementById("pagos-metodo").addEventListener("change", updateSummary);
     document.getElementById("pagos-formulario").addEventListener("submit", submitPayment);
-    document.getElementById("comprobante-cerrar").addEventListener("click", function () {
-      document.getElementById("pagos-comprobante").close();
-    });
-    document.getElementById("comprobante-imprimir").addEventListener("click", function () {
-      window.print();
-    });
     await refreshAccounts(false);
   }
 
