@@ -4639,3 +4639,558 @@ body.seccion--oscura :is(a, button, input, select, textarea, [tabindex]):focus-v
     justify-content: flex-start;
   }
 }
+
+.pagos-pagina {
+  max-width: 1380px;
+}
+
+.pagos-hero {
+  position: relative;
+  display: flex;
+  min-height: 190px;
+  align-items: center;
+  justify-content: space-between;
+  overflow: hidden;
+  padding: clamp(1.5rem, 4vw, 3rem);
+  border: 1px solid rgba(214, 196, 165, 0.45);
+  background:
+    radial-gradient(ellipse at 86% 20%, rgba(163, 126, 69, 0.36), transparent 34%),
+    linear-gradient(120deg, var(--vino-profundo), #4a080e 72%, #35100b);
+  color: var(--crema);
+  box-shadow: var(--sombra);
+}
+
+.pagos-hero > div:first-child {
+  position: relative;
+  z-index: 1;
+  max-width: 680px;
+}
+
+.pagos-hero .etiqueta {
+  color: var(--dorado-claro);
+}
+
+.pagos-hero h1 {
+  margin-bottom: 0.5rem;
+  color: var(--crema-clara);
+  font-size: clamp(2rem, 4.5vw, 3.2rem);
+}
+
+.pagos-hero p {
+  max-width: 58ch;
+  margin: 0;
+  color: rgba(251, 245, 234, 0.82);
+}
+
+.pagos-hero__ornamento {
+  position: absolute;
+  top: 50%;
+  right: 4%;
+  color: var(--dorado-claro);
+  font-size: clamp(4rem, 10vw, 8rem);
+  opacity: 0.5;
+  transform: translateY(-50%);
+}
+
+.pagos-hero__divisor {
+  position: absolute;
+  right: 4%;
+  bottom: 1.1rem;
+  width: min(32%, 300px);
+  margin: 0;
+  opacity: 0.8;
+}
+
+.pagos-columnas {
+  display: grid;
+  grid-template-columns: minmax(280px, 0.82fr) minmax(0, 1.18fr);
+  align-items: start;
+  gap: clamp(1rem, 2.4vw, 2rem);
+  margin-top: 1.8rem;
+}
+
+.pagos-seccion__encabezado,
+.pagos-detalle__encabezado {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.pagos-seccion__encabezado {
+  margin-bottom: 1rem;
+}
+
+.pagos-seccion__encabezado h2,
+.pagos-detalle__encabezado h2 {
+  margin: 0;
+  font-size: clamp(1.25rem, 2.5vw, 1.7rem);
+}
+
+.pagos-actualizar {
+  flex: 0 0 auto;
+  padding: 0.55rem 0.8rem;
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+}
+
+.pagos-cuentas__lista {
+  display: grid;
+  gap: 0.85rem;
+}
+
+.pagos-cuenta {
+  padding: 1.15rem;
+  box-shadow: 0 7px 18px rgba(46, 5, 8, 0.09);
+  transition: border-color 0.2s, transform 0.2s, box-shadow 0.2s;
+}
+
+.pagos-cuenta--activa {
+  border-color: var(--vino);
+  box-shadow: 0 0 0 2px rgba(92, 7, 16, 0.12), var(--sombra);
+}
+
+.pagos-cuenta__encabezado {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+
+.pagos-cuenta__encabezado .etiqueta {
+  margin-bottom: 0.2rem;
+  font-size: 0.64rem;
+  letter-spacing: 0.18em;
+}
+
+.pagos-cuenta__encabezado h3 {
+  margin: 0;
+  font-size: 1.02rem;
+}
+
+.pagos-cuenta__montos {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0.9rem 0;
+  padding-top: 0.7rem;
+  border-top: 1px solid rgba(163, 126, 69, 0.25);
+}
+
+.pagos-cuenta__montos > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.8rem;
+  color: var(--marron);
+  font-size: 0.83rem;
+}
+
+.pagos-cuenta__montos strong {
+  color: var(--tinta);
+  font-variant-numeric: tabular-nums;
+}
+
+.pagos-cuenta__montos .pagos-cuenta__saldo {
+  padding-top: 0.2rem;
+  color: var(--vino);
+  font-weight: 700;
+}
+
+.pagos-cuenta__saldo strong {
+  color: var(--vino);
+  font-size: 1rem;
+}
+
+.pagos-cuenta__elegir {
+  width: 100%;
+  padding: 0.58rem 0.8rem;
+  font-size: 0.72rem;
+  letter-spacing: 0.1em;
+}
+
+.pagos-detalle {
+  min-height: 360px;
+  padding: clamp(1.1rem, 2.5vw, 1.8rem);
+}
+
+.pagos-detalle__vacio {
+  display: grid;
+  min-height: 300px;
+  justify-items: center;
+  align-content: center;
+  text-align: center;
+}
+
+.pagos-detalle__vacio > span {
+  color: var(--dorado);
+  font-size: 2rem;
+}
+
+.pagos-detalle__vacio h2 {
+  margin: 0.35rem 0;
+  font-size: 1.35rem;
+}
+
+.pagos-detalle__vacio p {
+  max-width: 34ch;
+  margin: 0;
+  color: var(--marron);
+  font-size: 0.9rem;
+}
+
+.pagos-detalle__numero {
+  margin: 0.55rem 0 1rem;
+  color: var(--marron);
+  font-size: 0.83rem;
+}
+
+.pagos-productos {
+  border-top: 1px solid rgba(163, 126, 69, 0.35);
+}
+
+.pagos-productos__encabezado,
+.pagos-producto {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.65rem 0;
+}
+
+.pagos-productos__encabezado {
+  color: var(--dorado-oscuro);
+  font-family: var(--fuente-resalte);
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.pagos-producto {
+  border-top: 1px solid rgba(163, 126, 69, 0.14);
+  font-size: 0.88rem;
+}
+
+.pagos-producto__descripcion {
+  display: grid;
+  gap: 0.1rem;
+}
+
+.pagos-producto__descripcion small {
+  color: var(--marron);
+  font-size: 0.75rem;
+}
+
+.pagos-producto__subtotal {
+  flex: 0 0 auto;
+  color: var(--vino);
+  font-variant-numeric: tabular-nums;
+}
+
+.pagos-resumen {
+  display: grid;
+  gap: 0.3rem;
+  margin: 0.7rem 0 1.1rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid rgba(163, 126, 69, 0.28);
+  background: linear-gradient(135deg, rgba(247, 235, 216, 0.7), rgba(214, 196, 165, 0.16));
+}
+
+.pagos-resumen > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.8rem;
+  color: var(--marron);
+  font-size: 0.84rem;
+}
+
+.pagos-resumen strong {
+  color: var(--tinta);
+  font-variant-numeric: tabular-nums;
+}
+
+.pagos-resumen .pagos-resumen__saldo {
+  margin-top: 0.25rem;
+  padding-top: 0.45rem;
+  border-top: 1px solid rgba(92, 7, 16, 0.25);
+  color: var(--vino);
+  font-weight: 700;
+}
+
+.pagos-resumen__saldo strong {
+  color: var(--vino);
+  font-size: 1.05rem;
+}
+
+.pagos-formulario {
+  display: grid;
+  gap: 0.9rem;
+}
+
+.pagos-formulario__fila {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.85rem;
+}
+
+.pagos-formulario label {
+  display: block;
+  margin-bottom: 0.3rem;
+  color: var(--vino);
+  font-family: var(--fuente-resalte);
+  font-size: 0.74rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+}
+
+.pagos-formulario input,
+.pagos-formulario select {
+  width: 100%;
+  min-height: 44px;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid rgba(122, 90, 43, 0.45);
+  border-radius: var(--radio);
+  background: var(--crema-clara);
+  color: var(--tinta);
+  font: inherit;
+}
+
+.pagos-formulario input:disabled {
+  background: rgba(214, 196, 165, 0.25);
+  color: var(--marron);
+}
+
+.pagos-formulario small {
+  display: block;
+  margin-top: 0.25rem;
+  color: var(--marron);
+  font-size: 0.73rem;
+  line-height: 1.4;
+}
+
+.pagos-enviar {
+  width: 100%;
+}
+
+.pagos-enviar:disabled,
+.pagos-actualizar:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+.pagos-error {
+  margin: 0.55rem 0;
+  color: var(--vino);
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.pagos-vacio {
+  display: grid;
+  min-height: 150px;
+  justify-items: center;
+  align-content: center;
+  padding: 1.2rem;
+  text-align: center;
+  box-shadow: 0 7px 18px rgba(46, 5, 8, 0.07);
+}
+
+.pagos-vacio__estrella {
+  color: var(--dorado);
+  font-size: 1.6rem;
+}
+
+.pagos-vacio p {
+  margin: 0.3rem 0 0;
+  color: var(--marron);
+  font-size: 0.86rem;
+}
+
+.pagos-modal {
+  width: min(92vw, 560px);
+  max-width: none;
+  max-height: min(90vh, 850px);
+  padding: 0;
+  overflow: auto;
+  border: 0;
+  background: transparent;
+}
+
+.pagos-comprobante {
+  width: 100%;
+  padding: clamp(1.2rem, 4vw, 2rem);
+  box-shadow: 0 16px 42px rgba(46, 5, 8, 0.3);
+}
+
+.pagos-comprobante h2 {
+  margin: 0.2rem 0 1rem;
+  text-align: center;
+  font-size: 1.45rem;
+}
+
+.pagos-comprobante__marca {
+  color: var(--dorado-oscuro);
+  font-family: var(--fuente-resalte);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+.pagos-recibo__meta {
+  padding: 0.7rem 0;
+  border-top: 1px solid rgba(163, 126, 69, 0.35);
+  border-bottom: 1px solid rgba(163, 126, 69, 0.35);
+  text-align: center;
+}
+
+.pagos-recibo__meta p,
+.pagos-recibo__pie p {
+  margin: 0.15rem 0;
+  color: var(--marron);
+  font-size: 0.8rem;
+}
+
+.pagos-recibo__productos {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.8rem 0;
+}
+
+.pagos-recibo__producto,
+.pagos-recibo__fila {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.8rem;
+  font-size: 0.82rem;
+}
+
+.pagos-recibo__totales {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.75rem 0;
+  border-top: 1px dashed rgba(122, 90, 43, 0.5);
+  border-bottom: 1px dashed rgba(122, 90, 43, 0.5);
+}
+
+.pagos-recibo__fila strong {
+  font-variant-numeric: tabular-nums;
+}
+
+.pagos-recibo__fila.pagos-recibo__saldo {
+  margin-top: 0.2rem;
+  padding-top: 0.35rem;
+  border-top: 1px solid rgba(92, 7, 16, 0.25);
+  color: var(--vino);
+  font-weight: 700;
+}
+
+.pagos-recibo__cambio strong {
+  color: var(--dorado-oscuro);
+}
+
+.pagos-recibo__pie {
+  padding-top: 0.8rem;
+  text-align: center;
+}
+
+.pagos-recibo__pie > strong {
+  display: block;
+  margin-top: 0.6rem;
+  color: var(--vino);
+  font-family: var(--fuente-resalte);
+  font-size: 0.8rem;
+  letter-spacing: 0.08em;
+}
+
+@media (max-width: 900px) {
+  .pagos-columnas {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pagos-cuentas__lista {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .pagos-hero {
+    min-height: 160px;
+    padding: 1.3rem 1rem;
+  }
+
+  .pagos-hero > div:first-child {
+    max-width: 82%;
+  }
+
+  .pagos-hero p {
+    font-size: 0.82rem;
+  }
+
+  .pagos-hero__ornamento {
+    right: -0.5rem;
+    font-size: 4.5rem;
+  }
+
+  .pagos-hero__divisor {
+    right: 1rem;
+    width: 32%;
+  }
+
+  .pagos-cuentas__lista,
+  .pagos-formulario__fila {
+    grid-template-columns: 1fr;
+  }
+
+  .pagos-seccion__encabezado {
+    align-items: flex-start;
+  }
+
+  .pagos-detalle {
+    padding: 1rem;
+  }
+
+  .pagos-detalle__encabezado {
+    align-items: flex-start;
+  }
+
+  .pagos-cuenta__encabezado {
+    flex-wrap: wrap;
+  }
+}
+
+@media print {
+  @page {
+    margin: 12mm;
+  }
+
+  body * {
+    visibility: hidden !important;
+  }
+
+  #pagos-comprobante,
+  #pagos-comprobante * {
+    visibility: visible !important;
+  }
+
+  #pagos-comprobante {
+    position: static;
+    display: block;
+    width: 100%;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    overflow: visible;
+    background: transparent;
+  }
+
+  .pagos-comprobante {
+    border: 1px solid var(--dorado);
+    box-shadow: none;
+  }
+
+  .pagos-comprobante__acciones {
+    display: none !important;
+  }
+}

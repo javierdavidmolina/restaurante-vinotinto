@@ -7,8 +7,8 @@
     novedades: "vinotinto_novedades"
   });
   const ROLE_PAGES = Object.freeze({
-    "Administrador": ["inicio", "pedidos", "cocina", "reservas"],
-    "Mesero": ["inicio", "pedidos", "reservas", "novedades"],
+    "Administrador": ["inicio", "pedidos", "cocina", "reservas", "pagos"],
+    "Mesero": ["inicio", "pedidos", "reservas", "novedades", "pagos"],
     "Chef": ["inicio", "cocina", "novedades"]
   });
   const NAV_ITEMS = Object.freeze([
@@ -16,7 +16,8 @@
     { id: "pedidos", label: "Pedidos", href: "pedidos.html", icon: "M4 5h16v15H4zM8 3v4m8-4v4M4 10h16m4 4h4m-4 3h7" },
     { id: "cocina", label: "Cocina", href: "cocina.html", icon: "M4 13h16l-1.5 7h-13L4 13Zm2-3a3 3 0 0 1 6 0m0 0a3 3 0 0 1 6 0m-6-7v2" },
     { id: "reservas", label: "Reservas", href: "reservas.html", icon: "M4 5h16v15H4zM8 3v4m8-4v4M4 10h16m-8 3v4m-2-2h4" },
-    { id: "novedades", label: "Novedades", href: "novedades.html", icon: "M12 3 2.8 20h18.4L12 3Zm0 6v5m0 3h.01" }
+    { id: "novedades", label: "Novedades", href: "novedades.html", icon: "M12 3 2.8 20h18.4L12 3Zm0 6v5m0 3h.01" },
+    { id: "pagos", label: "Pagos", href: "pagos.html", icon: "M3 6h18v12H3zM3 10h18m-14 4h4" }
   ]);
 
   let errorRedirectStarted = false;

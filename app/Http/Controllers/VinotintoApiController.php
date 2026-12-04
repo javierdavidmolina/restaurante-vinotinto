@@ -152,6 +152,192 @@ class VinotintoApiController extends Controller
         ]);
     }
 
+    public function paymentAccounts(Request $request): JsonResponse
+    {
+        $this->requireRoles($request, ['Administrador', 'Mesero']);
+
+        $user = $request->user();
+        $query = DB::table('Pedido')
+            ->where('estado_cuenta', 'abierta')
+            ->orderBy('mesa')
+            ->orderByDesc('hora_entrada');
+
+        if ($user->role->nombre === 'Mesero') {
+            $query->where('usuario', $user->usuario);
+        }
+
+        $orders = $query->get();
+        if ($orders->isEmpty()) {
+            return response()->json(['items' => []]);
+        }
+
+        $orderIds = $orders->pluck('id_pedido')->all();
+        $paymentSummary = DB::table('Pago')
+            ->whereIn('id_pedido', $orderIds)
+            ->select('id_pedido')
+            ->selectRaw('COUNT(*) AS cantidad_pagos, COALESCE(SUM(monto), 0) AS pagado')
+            ->groupBy('id_pedido')
+            ->get()
+            ->keyBy('id_pedido');
+        $details = DB::table('Detalle_Pedido')
+            ->whereIn('id_pedido', $orderIds)
+            ->orderBy('id_detalle_pedido')
+            ->get()
+            ->groupBy('id_pedido');
+
+        return response()->json([
+            'items' => $orders->map(function ($order) use ($paymentSummary, $details) {
+                $payments = $paymentSummary->get($order->id_pedido);
+                $paid = round((float) ($payments->pagado ?? 0), 2);
+                $discount = (float) $order->descuento;
+                $totalAfterDiscount = $this->discountedOrderTotal((float) $order->total, $discount);
+
+                return [
+                    'id' => $order->id_pedido,
+                    'numero' => (int) $order->numero,
+                    'mesa' => (int) $order->mesa,
+                    'usuario' => $order->usuario,
+                    'estadoCocina' => $order->estado,
+                    'horaEntrada' => $order->hora_entrada,
+                    'total' => (int) $order->total,
+                    'descuento' => $discount,
+                    'totalConDescuento' => $totalAfterDiscount,
+                    'abonos' => $paid,
+                    'saldo' => round(max(0, $totalAfterDiscount - $paid), 2),
+                    'cantidadPagos' => (int) ($payments->cantidad_pagos ?? 0),
+                    'items' => collect($details->get($order->id_pedido, []))
+                        ->map(fn ($item) => [
+                            'nombre' => $item->nombre_plato,
+                            'categoria' => $item->categoria,
+                            'cantidad' => (int) $item->cantidad,
+                            'precio' => (int) $item->precio_unitario,
+                            'subtotal' => (float) $item->subtotal,
+                        ])
+                        ->all(),
+                ];
+            })->all(),
+        ]);
+    }
+
+    public function storePayment(Request $request, string $pedido): JsonResponse
+    {
+        $this->requireRoles($request, ['Administrador', 'Mesero']);
+
+        $validated = $request->validate([
+            'metodo_pago' => ['required', Rule::in(['efectivo', 'tarjeta'])],
+            'monto' => ['required', 'numeric', 'min:0', 'max:999999999999.99'],
+            'descuento' => ['required', 'numeric', 'between:0,100'],
+        ]);
+        $user = $request->user();
+
+        $result = DB::transaction(function () use ($validated, $user, $pedido) {
+            $order = DB::table('Pedido')
+                ->where('id_pedido', $pedido)
+                ->lockForUpdate()
+                ->first();
+
+            abort_if(!$order, 404, 'No se encontró el pedido.');
+            if ($user->role->nombre === 'Mesero' && $order->usuario !== $user->usuario) {
+                abort(403, 'Solo puedes cobrar tus propios pedidos.');
+            }
+            if ($order->estado_cuenta !== 'abierta') {
+                throw ValidationException::withMessages([
+                    'pedido' => 'La cuenta ya está cerrada y no admite más pagos.',
+                ]);
+            }
+
+            $payments = DB::table('Pago')
+                ->where('id_pedido', $pedido)
+                ->selectRaw('COUNT(*) AS cantidad, COALESCE(SUM(monto), 0) AS pagado')
+                ->first();
+            $paymentCount = (int) $payments->cantidad;
+            $paid = round((float) $payments->pagado, 2);
+            $storedDiscount = (float) $order->descuento;
+            $requestedDiscount = (float) $validated['descuento'];
+
+            if ($paymentCount > 0 && abs($requestedDiscount - $storedDiscount) > 0.000001) {
+                throw ValidationException::withMessages([
+                    'descuento' => 'El descuento queda bloqueado después del primer abono.',
+                ]);
+            }
+
+            $discount = $paymentCount > 0 ? $storedDiscount : $requestedDiscount;
+            $totalAfterDiscount = $this->discountedOrderTotal((float) $order->total, $discount);
+            $balance = round(max(0, $totalAfterDiscount - $paid), 2);
+            $received = round((float) $validated['monto'], 2);
+            $method = $validated['metodo_pago'];
+
+            if ($balance > 0 && $received <= 0) {
+                throw ValidationException::withMessages([
+                    'monto' => 'El monto recibido debe ser mayor a cero.',
+                ]);
+            }
+            if ($method === 'tarjeta' && $received > $balance) {
+                throw ValidationException::withMessages([
+                    'monto' => 'El pago con tarjeta no puede superar el saldo pendiente.',
+                ]);
+            }
+
+            $applied = min($received, $balance);
+            $change = $method === 'efectivo' ? round(max(0, $received - $applied), 2) : 0;
+            $closesAccount = $balance === 0 || $applied >= $balance;
+            $payment = null;
+            $paymentDate = now()->toDateTimeString();
+
+            if ($paymentCount === 0 || $closesAccount) {
+                $changes = ['descuento' => $discount];
+                if ($closesAccount) {
+                    $changes['estado_cuenta'] = 'cerrada';
+                    $changes['fecha_cierre'] = $paymentDate;
+                }
+                DB::table('Pedido')->where('id_pedido', $pedido)->update($changes);
+            }
+
+            if ($applied > 0) {
+                $isPartial = $applied < $balance;
+                $paymentId = DB::table('Pago')->insertGetId([
+                    'id_pedido' => $pedido,
+                    'metodo_pago' => $method,
+                    'monto' => $applied,
+                    'es_abono' => $isPartial,
+                    'fecha_pago' => $paymentDate,
+                    'usuario' => $user->usuario,
+                ], 'id_pago');
+
+                $payment = [
+                    'id' => (int) $paymentId,
+                    'metodo' => $method,
+                    'monto' => $applied,
+                    'esAbono' => $isPartial,
+                    'fechaPago' => $paymentDate,
+                    'usuario' => $user->usuario,
+                ];
+            }
+
+            return [
+                'cuenta' => [
+                    'id' => $pedido,
+                    'numero' => (int) $order->numero,
+                    'mesa' => (int) $order->mesa,
+                    'estadoCocina' => $order->estado,
+                    'total' => (int) $order->total,
+                    'descuento' => $discount,
+                    'totalConDescuento' => $totalAfterDiscount,
+                    'abonos' => round($paid + $applied, 2),
+                    'saldo' => round(max(0, $balance - $applied), 2),
+                    'estadoCuenta' => $closesAccount ? 'cerrada' : 'abierta',
+                    'fechaCierre' => $closesAccount ? $paymentDate : null,
+                ],
+                'pago' => $payment,
+                'cambio' => $change,
+                'cerrada' => $closesAccount,
+                'cobrador' => $user->usuario,
+            ];
+        });
+
+        return response()->json($result);
+    }
+
     private function userPayload(User $user): array
     {
         $user->loadMissing('role');
@@ -230,6 +416,8 @@ class VinotintoApiController extends Controller
                 'mesa' => (int) $order->mesa,
                 'usuario' => $order->usuario,
                 'estado' => $order->estado,
+                'estadoCuenta' => $order->estado_cuenta,
+                'descuento' => (float) $order->descuento,
                 'horaEntrada' => $order->hora_entrada,
                 'horaFinalizacion' => $order->hora_finalizacion,
                 'actualizadoEn' => $order->actualizado_en,
@@ -387,6 +575,12 @@ class VinotintoApiController extends Controller
                     continue;
                 }
 
+                if ($current->estado_cuenta === 'cerrada') {
+                    throw ValidationException::withMessages([
+                        'id' => 'No se pueden agregar ni modificar productos en una cuenta cerrada.',
+                    ]);
+                }
+
                 if (!in_array($role, ['Administrador', 'Mesero'], true)
                     || $current->usuario !== $user->usuario) {
                     abort(403, 'Solo puedes editar tus propios pedidos.');
@@ -487,6 +681,11 @@ class VinotintoApiController extends Controller
         return (int) DB::table('Detalle_Pedido')
             ->where('id_pedido', $orderId)
             ->sum(DB::raw('cantidad * precio_unitario'));
+    }
+
+    private function discountedOrderTotal(float $total, float $discount): float
+    {
+        return round($total * (1 - $discount / 100), 0, PHP_ROUND_HALF_UP);
     }
 
     private function syncReservations(Request $request, array $payload): array

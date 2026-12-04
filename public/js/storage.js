@@ -59,6 +59,15 @@
     return request("GET", "/api/dashboard");
   }
 
+  async function paymentAccounts() {
+    const result = await request("GET", "/api/pagos");
+    return Array.isArray(result.items) ? result.items : [];
+  }
+
+  async function registerPayment(orderId, payment) {
+    return request("POST", "/api/pedidos/" + encodeURIComponent(orderId) + "/pagos", payment);
+  }
+
   async function fetchResource(key) {
     const resource = RESOURCES[key];
     if (!resource) throw new Error("Recurso de datos desconocido.");
@@ -153,6 +162,8 @@
     set: set,
     getSession: getSession,
     dashboard: dashboard,
+    paymentAccounts: paymentAccounts,
+    registerPayment: registerPayment,
     login: login,
     logout: logout,
     load: load

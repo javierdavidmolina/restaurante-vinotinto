@@ -387,6 +387,7 @@
   function canEditOrder(order, activeSession) {
     return ["Administrador", "Mesero"].includes(activeSession.rol)
       && order.usuario === activeSession.usuario
+      && order.estadoCuenta !== "cerrada"
       && String(order.estado || "").trim().toLocaleLowerCase("es") === "en cocina";
   }
 

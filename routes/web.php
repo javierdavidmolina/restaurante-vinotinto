@@ -10,6 +10,8 @@ Route::post('/api/login', [VinotintoApiController::class, 'login']);
 
 Route::middleware('auth')->prefix('api')->group(function () {
     Route::post('/logout', [VinotintoApiController::class, 'logout']);
+    Route::get('/pagos', [VinotintoApiController::class, 'paymentAccounts']);
+    Route::post('/pedidos/{pedido}/pagos', [VinotintoApiController::class, 'storePayment']);
     Route::get('/data/{resource}', [VinotintoApiController::class, 'data'])
         ->whereIn('resource', ['menu', 'pedidos', 'reservas', 'novedades']);
     Route::put('/data/{resource}', [VinotintoApiController::class, 'sync'])
