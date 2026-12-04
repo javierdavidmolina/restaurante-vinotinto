@@ -81,6 +81,74 @@
           <div class="divisor inicio-hero__divisor" aria-hidden="true"><span>✦</span></div>
         </section>
 
+        <section class="inicio-seccion inicio-seccion--ventas" id="inicio-ventas" hidden>
+          <div id="resumen-ventas-admin" hidden>
+            <div class="inicio-seccion__encabezado">
+              <div>
+                <span class="etiqueta">Recaudo</span>
+                <h2 id="ventas-resumen-titulo">Resumen de ventas</h2>
+              </div>
+            </div>
+            <div class="ventas-resumen-grid">
+              <article class="resumen-tarjeta tarjeta ventas-tarjeta">
+                <div class="resumen-tarjeta__icono" aria-hidden="true">
+                  <svg viewBox="0 0 24 24"><path d="M3 6h18v12H3zM3 10h18m-14 4h4m4-1v4"></path></svg>
+                </div>
+                <div class="resumen-tarjeta__texto">
+                  <span class="etiqueta">Recaudo</span>
+                  <strong class="ventas-tarjeta__numero" id="ventas-hoy-total">$0</strong>
+                  <h3>Ventas de hoy</h3>
+                  <small id="ventas-hoy-cuentas">0 cuentas</small>
+                  <a class="resumen-tarjeta__enlace" href="historial.html" data-sales-period="hoy">Ver detalle <span aria-hidden="true">→</span></a>
+                </div>
+                <span class="resumen-tarjeta__marca" aria-hidden="true">01</span>
+              </article>
+              <article class="resumen-tarjeta tarjeta ventas-tarjeta">
+                <div class="resumen-tarjeta__icono" aria-hidden="true">
+                  <svg viewBox="0 0 24 24"><path d="M3 6h18v12H3zM3 10h18m-14 4h4m4-1v4"></path></svg>
+                </div>
+                <div class="resumen-tarjeta__texto">
+                  <span class="etiqueta">Recaudo</span>
+                  <strong class="ventas-tarjeta__numero" id="ventas-semana-total">$0</strong>
+                  <h3>Ventas de la semana</h3>
+                  <small><span id="ventas-semana-cuentas">0 cuentas</span><span class="ventas-tarjeta__periodo">Lunes a domingo</span></small>
+                  <a class="resumen-tarjeta__enlace" href="historial.html" data-sales-period="semana">Ver detalle <span aria-hidden="true">→</span></a>
+                </div>
+                <span class="resumen-tarjeta__marca" aria-hidden="true">02</span>
+              </article>
+              <article class="resumen-tarjeta tarjeta ventas-tarjeta">
+                <div class="resumen-tarjeta__icono" aria-hidden="true">
+                  <svg viewBox="0 0 24 24"><path d="M3 6h18v12H3zM3 10h18m-14 4h4m4-1v4"></path></svg>
+                </div>
+                <div class="resumen-tarjeta__texto">
+                  <span class="etiqueta">Recaudo</span>
+                  <strong class="ventas-tarjeta__numero" id="ventas-mes-total">$0</strong>
+                  <h3>Ventas del mes</h3>
+                  <small id="ventas-mes-cuentas">0 cuentas</small>
+                  <a class="resumen-tarjeta__enlace" href="historial.html" data-sales-period="mes">Ver detalle <span aria-hidden="true">→</span></a>
+                </div>
+                <span class="resumen-tarjeta__marca" aria-hidden="true">03</span>
+              </article>
+              <article class="resumen-tarjeta tarjeta ventas-tarjeta">
+                <div class="resumen-tarjeta__icono" aria-hidden="true">
+                  <svg viewBox="0 0 24 24"><path d="M3 6h18v12H3zM3 10h18m-14 4h4m4-1v4"></path></svg>
+                </div>
+                <div class="resumen-tarjeta__texto">
+                  <span class="etiqueta">Recaudo</span>
+                  <strong class="ventas-tarjeta__numero" id="ventas-totales-total">$0</strong>
+                  <h3>Ventas totales</h3>
+                  <small id="ventas-totales-cuentas">0 cuentas</small>
+                  <a class="resumen-tarjeta__enlace" href="historial.html" data-sales-period="totales">Ver detalle <span aria-hidden="true">→</span></a>
+                </div>
+                <span class="resumen-tarjeta__marca" aria-hidden="true">04</span>
+              </article>
+            </div>
+          </div>
+          <div class="ventas-resumen__acciones">
+            <a class="btn btn--primario" id="ventas-historial-enlace" href="historial.html" hidden>Ver pedidos ya realizados</a>
+          </div>
+        </section>
+
         <section class="inicio-seccion" aria-labelledby="resumen-titulo">
           <div class="inicio-seccion__encabezado">
             <div>
@@ -127,19 +195,6 @@
                 <a class="resumen-tarjeta__enlace" href="novedades.html">Ver novedades <span aria-hidden="true">→</span></a>
               </div>
               <span class="resumen-tarjeta__marca" aria-hidden="true">03</span>
-            </article>
-
-            <article class="resumen-tarjeta tarjeta resumen-tarjeta--ventas" id="resumen-ventas-card" hidden>
-              <div class="resumen-tarjeta__icono" aria-hidden="true">
-                <svg viewBox="0 0 24 24"><path d="M3 6h18v12H3zM3 10h18m-14 4h4m4-1v4"></path></svg>
-              </div>
-              <div class="resumen-tarjeta__texto">
-                <span class="etiqueta">Recaudo</span>
-                <strong class="resumen-tarjeta__numero" id="resumen-ventas">$0</strong>
-                <h3>Ventas del día</h3>
-                <a class="resumen-tarjeta__enlace" href="historial.html">Ver historial <span aria-hidden="true">→</span></a>
-              </div>
-              <span class="resumen-tarjeta__marca" aria-hidden="true">04</span>
             </article>
           </div>
         </section>

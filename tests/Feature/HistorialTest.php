@@ -88,24 +88,126 @@ class HistorialTest extends TestCase
             ->assertJsonValidationErrors('fecha_hasta');
     }
 
-    public function test_admin_dashboard_reports_sales_closed_today_in_bogota_time(): void
+    public function test_admin_dashboard_periods_use_closed_order_dates_and_match_history_totals(): void
     {
-        $localToday = CarbonImmutable::now('America/Bogota');
-        $closedAt = $localToday->setTime(20, 0)->setTimezone('UTC')->toDateTimeString();
-        $this->closeOrder('pedido-venta-dia', 2, $this->mesero->usuario, $closedAt, [
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-04 17:00:00', 'UTC'));
+
+        try {
+            $this->closeOrder('pedido-cierre-20h', 2, $this->mesero->usuario, '2026-12-05 01:00:00', [
+                ['metodo_pago' => 'efectivo', 'monto' => 10000, 'es_abono' => false, 'usuario' => $this->mesero->usuario],
+            ]);
+            $this->closeOrder('pedido-cierre-19h', 10, $this->mesero->usuario, '2026-12-05 00:00:00', [
+                ['metodo_pago' => 'efectivo', 'monto' => 500, 'es_abono' => false, 'usuario' => $this->mesero->usuario],
+            ]);
+            $this->closeOrder('pedido-cierre-235959', 3, $this->mesero->usuario, '2026-12-05 04:59:59', [
+                ['metodo_pago' => 'efectivo', 'monto' => 2000, 'es_abono' => false, 'usuario' => $this->mesero->usuario],
+            ]);
+            $this->closeOrder('pedido-cierre-dia-siguiente', 4, $this->mesero->usuario, '2026-12-05 05:00:00', [
+                ['metodo_pago' => 'efectivo', 'monto' => 3000, 'es_abono' => false, 'usuario' => $this->mesero->usuario],
+            ]);
+            $this->closeOrder('pedido-inicio-semana', 5, $this->mesero->usuario, '2026-11-30 05:00:00', [
+                ['metodo_pago' => 'efectivo', 'monto' => 4000, 'es_abono' => false, 'usuario' => $this->mesero->usuario],
+            ]);
+            $this->closeOrder('pedido-antes-semana', 6, $this->mesero->usuario, '2026-11-30 04:59:59', [
+                ['metodo_pago' => 'efectivo', 'monto' => 5000, 'es_abono' => false, 'usuario' => $this->mesero->usuario],
+            ]);
+            $this->closeOrder('pedido-descuento-mes', 7, $this->mesero->usuario, '2026-12-01 05:00:00', [
+                ['metodo_pago' => 'efectivo', 'monto' => 8000, 'es_abono' => false, 'usuario' => $this->mesero->usuario],
+            ]);
+            $this->closeOrder('pedido-fin-semana', 8, $this->mesero->usuario, '2026-12-07 04:59:59', [
+                ['metodo_pago' => 'efectivo', 'monto' => 1500, 'es_abono' => false, 'usuario' => $this->mesero->usuario],
+            ]);
+            $this->closeOrder('pedido-inicio-lunes', 9, $this->mesero->usuario, '2026-12-07 05:00:00', [
+                ['metodo_pago' => 'efectivo', 'monto' => 2500, 'es_abono' => false, 'usuario' => $this->mesero->usuario],
+            ]);
+            DB::table('Pedido')->where('id_pedido', 'pedido-descuento-mes')->update(['descuento' => 20]);
+            DB::table('Pago')->insert([
+                'id_pedido' => 'pedido-abierto',
+                'metodo_pago' => 'efectivo',
+                'monto' => 9000,
+                'es_abono' => true,
+                'fecha_pago' => '2026-12-05 01:00:00',
+                'usuario' => $this->mesero->usuario,
+            ]);
+
+            $admin = $this->createUser('admin-ventas-periodos', 'Administrador');
+            $dashboard = $this->actingAs($admin)->getJson('/api/dashboard')
+                ->assertOk()
+                ->assertJsonPath('ventas.hoy.totalVendido', 12500)
+                ->assertJsonPath('ventas.hoy.cuentasCerradas', 3)
+                ->assertJsonPath('ventas.hoy.fechaDesde', '2026-12-04')
+                ->assertJsonPath('ventas.semana.totalVendido', 29000)
+                ->assertJsonPath('ventas.semana.cuentasCerradas', 7)
+                ->assertJsonPath('ventas.semana.fechaDesde', '2026-11-30')
+                ->assertJsonPath('ventas.semana.fechaHasta', '2026-12-06')
+                ->assertJsonPath('ventas.mes.totalVendido', 27500)
+                ->assertJsonPath('ventas.mes.cuentasCerradas', 7)
+                ->assertJsonPath('ventas.mes.fechaDesde', '2026-12-01')
+                ->assertJsonPath('ventas.mes.fechaHasta', '2026-12-31')
+                ->assertJsonPath('ventas.totales.totalVendido', 36500)
+                ->assertJsonPath('ventas.totales.cuentasCerradas', 9);
+
+            foreach (['hoy', 'semana', 'mes', 'totales'] as $period) {
+                $sales = $dashboard->json('ventas.'.$period);
+                $history = $this->actingAs($admin)->getJson('/api/historial?'.http_build_query([
+                    'fecha_desde' => $sales['fechaDesde'],
+                    'fecha_hasta' => $sales['fechaHasta'],
+                ]))->assertOk();
+
+                $this->assertSame($sales['totalVendido'], $history->json('resumen.totalVendido'));
+                $this->assertSame($sales['cuentasCerradas'], $history->json('resumen.cuentasCerradas'));
+            }
+        } finally {
+            CarbonImmutable::setTestNow();
+        }
+    }
+
+    public function test_dashboard_sales_are_only_returned_to_administrators(): void
+    {
+        $this->closeOrder('pedido-permisos-dashboard', 2, $this->mesero->usuario, '2026-12-04 18:00:00', [
             ['metodo_pago' => 'efectivo', 'monto' => 10000, 'es_abono' => false, 'usuario' => $this->mesero->usuario],
         ]);
-        $admin = $this->createUser('admin-ventas-dia', 'Administrador');
-
+        $admin = $this->createUser('admin-permisos-dashboard', 'Administrador');
         $this->actingAs($admin)
             ->getJson('/api/dashboard')
             ->assertOk()
-            ->assertJsonPath('ventasDelDia', 10000);
+            ->assertJsonStructure(['ventas' => ['hoy', 'semana', 'mes', 'totales']])
+            ->assertJsonPath('ventas.totales.totalVendido', 10000);
 
-        $this->actingAs($this->mesero)
+        foreach ([$this->mesero, $this->chef] as $user) {
+            $this->actingAs($user)
+                ->getJson('/api/dashboard')
+                ->assertOk()
+                ->assertJsonMissingPath('ventas');
+        }
+
+        DB::table('Rol')->insert(['nombre' => 'Cajero']);
+        $cashier = $this->createUser('cajero-permisos-dashboard', 'Cajero');
+        $this->actingAs($cashier)
             ->getJson('/api/dashboard')
             ->assertOk()
-            ->assertJsonPath('ventasDelDia', null);
+            ->assertJsonMissingPath('ventas');
+    }
+
+    public function test_dashboard_sales_show_zero_when_there_are_no_closed_accounts(): void
+    {
+        $admin = $this->createUser('admin-ventas-vacias', 'Administrador');
+
+        $response = $this->actingAs($admin)->getJson('/api/dashboard')->assertOk();
+        foreach (['hoy', 'semana', 'mes', 'totales'] as $period) {
+            $response->assertJsonPath('ventas.'.$period.'.totalVendido', 0)
+                ->assertJsonPath('ventas.'.$period.'.cuentasCerradas', 0);
+        }
+    }
+
+    public function test_history_rejects_malformed_date_filters(): void
+    {
+        $admin = $this->createUser('admin-fecha-invalida', 'Administrador');
+
+        $this->actingAs($admin)
+            ->getJson('/api/historial?fecha_desde=2026-02-30&fecha_hasta=2026-03-01')
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('fecha_desde');
     }
 
     private function closeOrder(string $id, int $number, string $owner, string $closedAt, array $payments): void

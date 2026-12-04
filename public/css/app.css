@@ -865,6 +865,54 @@
   gap: 1rem;
 }
 
+.ventas-resumen-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.ventas-tarjeta {
+  min-height: 190px;
+}
+
+.ventas-tarjeta__numero {
+  display: block;
+  color: var(--vino);
+  font-family: var(--fuente-resalte);
+  font-size: clamp(1.45rem, 2vw, 2rem);
+  font-weight: 700;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.ventas-tarjeta small {
+  display: block;
+  margin: 0.35rem 0 0.7rem;
+  color: var(--marron);
+  font-size: 0.76rem;
+}
+
+.ventas-tarjeta__periodo {
+  display: block;
+  margin-top: 0.12rem;
+  color: var(--marron);
+  font-size: 0.68rem;
+}
+
+.ventas-tarjeta .resumen-tarjeta__enlace {
+  display: inline-block;
+}
+
+.ventas-resumen__acciones {
+  display: flex;
+  justify-content: flex-start;
+  margin-top: 1rem;
+}
+
+.ventas-resumen__acciones [hidden] {
+  display: none;
+}
+
 .resumen-tarjeta {
   position: relative;
   display: flex;
@@ -1284,6 +1332,11 @@
     gap: 0.7rem;
   }
 
+  .ventas-resumen-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.7rem;
+  }
+
   .resumen-tarjeta {
     gap: 0.7rem;
     padding: 1.1rem;
@@ -1453,6 +1506,10 @@
   .resumen-grid {
     grid-template-columns: 1fr;
     gap: 0.7rem;
+  }
+
+  .ventas-resumen-grid {
+    grid-template-columns: 1fr;
   }
 
   .resumen-tarjeta {

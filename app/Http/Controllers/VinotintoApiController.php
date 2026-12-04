@@ -126,8 +126,6 @@ class VinotintoApiController extends Controller
     public function dashboard(Request $request): JsonResponse
     {
         $user = $request->user();
-        $today = CarbonImmutable::now(self::REPORT_TIMEZONE)->toDateString();
-        [$dayStart, $dayEnd] = $this->utcDateBounds($today, $today);
         $readyOrders = DB::table('Pedido')
             ->where('estado', 'Listo')
             ->where('usuario', $user->usuario)
@@ -142,17 +140,8 @@ class VinotintoApiController extends Controller
                 'estado' => $order->estado,
                 'horaFinalizacion' => $order->hora_finalizacion,
             ]);
-        $dailySales = null;
-        if ($user->role->nombre === 'Administrador') {
-            $dailySales = (float) DB::table('Pago')
-                ->join('Pedido', 'Pago.id_pedido', '=', 'Pedido.id_pedido')
-                ->where('Pedido.estado_cuenta', 'cerrada')
-                ->where('Pedido.fecha_cierre', '>=', $dayStart)
-                ->where('Pedido.fecha_cierre', '<', $dayEnd)
-                ->sum('Pago.monto');
-        }
 
-        return response()->json([
+        $summary = [
             'pedidosActivos' => DB::table('Pedido')
                 ->whereIn('estado', ['En cocina', 'Listo'])->count(),
             'reservasHoy' => DB::table('Reserva')
@@ -162,8 +151,13 @@ class VinotintoApiController extends Controller
             'novedadesAbiertas' => DB::table('Novedad')
                 ->whereIn('estado', ['Abierta', 'En gestión'])->count(),
             'pedidosListos' => $readyOrders,
-            'ventasDelDia' => $dailySales,
-        ]);
+        ];
+
+        if ($user->role->nombre === 'Administrador') {
+            $summary['ventas'] = $this->dashboardSalesSummaries();
+        }
+
+        return response()->json($summary);
     }
 
     public function adminProducts(Request $request): JsonResponse
@@ -235,13 +229,8 @@ class VinotintoApiController extends Controller
             ]);
         }
 
-        [$startUtc, $endUtc] = $this->utcDateBounds($startDate, $endDate);
         $user = $request->user();
-        $query = DB::table('Pedido')
-            ->where('estado_cuenta', 'cerrada')
-            ->whereNotNull('fecha_cierre')
-            ->where('fecha_cierre', '>=', $startUtc)
-            ->where('fecha_cierre', '<', $endUtc);
+        $query = $this->closedSalesOrders($startDate, $endDate);
 
         if ($validated['metodo_pago'] ?? null) {
             $method = $validated['metodo_pago'];
@@ -264,21 +253,18 @@ class VinotintoApiController extends Controller
 
         $orders = $query->orderByDesc('fecha_cierre')->orderByDesc('numero')->get();
         $orderIds = $orders->pluck('id_pedido')->all();
-        $paymentsByOrder = DB::table('Pago')
-            ->whereIn('id_pedido', $orderIds)
-            ->orderBy('fecha_pago')
-            ->orderBy('id_pago')
-            ->get()
-            ->groupBy('id_pedido');
+        $paymentsByOrder = $this->paymentsByOrder($orderIds);
         $detailsByOrder = DB::table('Detalle_Pedido')
             ->whereIn('id_pedido', $orderIds)
             ->orderBy('id_detalle_pedido')
             ->get()
             ->groupBy('id_pedido');
 
-        $summaryPayments = $paymentsByOrder->flatten(1)->filter(function ($payment) use ($user) {
-            return $user->role->nombre !== 'Mesero' || $payment->usuario === $user->usuario;
-        });
+        $salesSummary = $this->summarizeSales(
+            $orders,
+            $paymentsByOrder,
+            $user->role->nombre === 'Mesero' ? $user->usuario : null
+        );
 
         return response()->json([
             'filtros' => [
@@ -286,16 +272,7 @@ class VinotintoApiController extends Controller
                 'fechaHasta' => $endDate,
                 'metodoPago' => $validated['metodo_pago'] ?? '',
             ],
-            'resumen' => [
-                'totalVendido' => round((float) $summaryPayments->sum('monto'), 2),
-                'cuentasCerradas' => $orders->count(),
-                'efectivo' => round((float) $summaryPayments
-                    ->where('metodo_pago', 'efectivo')
-                    ->sum('monto'), 2),
-                'tarjeta' => round((float) $summaryPayments
-                    ->where('metodo_pago', 'tarjeta')
-                    ->sum('monto'), 2),
-            ],
+            'resumen' => $salesSummary,
             'items' => $orders->map(function ($order) use ($paymentsByOrder, $detailsByOrder) {
                 $payments = collect($paymentsByOrder->get($order->id_pedido, []));
                 $discount = (float) $order->descuento;
@@ -870,6 +847,92 @@ class VinotintoApiController extends Controller
     private function discountedOrderTotal(float $total, float $discount): float
     {
         return round($total * (1 - $discount / 100), 0, PHP_ROUND_HALF_UP);
+    }
+
+    private function dashboardSalesSummaries(): array
+    {
+        $today = CarbonImmutable::now(self::REPORT_TIMEZONE)->startOfDay();
+        $todayDate = $today->toDateString();
+        $weekStart = $today->startOfWeek(1);
+        $monthStart = $today->startOfMonth();
+        $closedRange = DB::table('Pedido')
+            ->where('estado_cuenta', 'cerrada')
+            ->whereNotNull('fecha_cierre')
+            ->selectRaw('MIN(fecha_cierre) AS fecha_minima, MAX(fecha_cierre) AS fecha_maxima')
+            ->first();
+        $totalStart = $closedRange->fecha_minima
+            ? CarbonImmutable::parse($closedRange->fecha_minima, 'UTC')
+                ->setTimezone(self::REPORT_TIMEZONE)
+                ->toDateString()
+            : $todayDate;
+        $totalEnd = $closedRange->fecha_maxima
+            ? CarbonImmutable::parse($closedRange->fecha_maxima, 'UTC')
+                ->setTimezone(self::REPORT_TIMEZONE)
+                ->toDateString()
+            : $todayDate;
+        $periods = [
+            'hoy' => [$todayDate, $todayDate],
+            'semana' => [$weekStart->toDateString(), $weekStart->addDays(6)->toDateString()],
+            'mes' => [$monthStart->toDateString(), $monthStart->endOfMonth()->toDateString()],
+            'totales' => [$totalStart, $totalEnd],
+        ];
+        $summaries = [];
+
+        foreach ($periods as $period => [$startDate, $endDate]) {
+            $summaries[$period] = $this->salesSummaryForRange($startDate, $endDate) + [
+                'fechaDesde' => $startDate,
+                'fechaHasta' => $endDate,
+            ];
+        }
+
+        return $summaries;
+    }
+
+    private function salesSummaryForRange(string $startDate, string $endDate): array
+    {
+        $orders = $this->closedSalesOrders($startDate, $endDate)->get();
+        $paymentsByOrder = $this->paymentsByOrder($orders->pluck('id_pedido')->all());
+
+        return $this->summarizeSales($orders, $paymentsByOrder);
+    }
+
+    private function closedSalesOrders(string $startDate, string $endDate)
+    {
+        [$startUtc, $endUtc] = $this->utcDateBounds($startDate, $endDate);
+
+        return DB::table('Pedido')
+            ->where('estado_cuenta', 'cerrada')
+            ->whereNotNull('fecha_cierre')
+            ->where('fecha_cierre', '>=', $startUtc)
+            ->where('fecha_cierre', '<', $endUtc);
+    }
+
+    private function paymentsByOrder(array $orderIds)
+    {
+        if (!$orderIds) {
+            return collect();
+        }
+
+        return DB::table('Pago')
+            ->whereIn('id_pedido', $orderIds)
+            ->orderBy('fecha_pago')
+            ->orderBy('id_pago')
+            ->get()
+            ->groupBy('id_pedido');
+    }
+
+    private function summarizeSales($orders, $paymentsByOrder, ?string $paymentUsername = null): array
+    {
+        $payments = $paymentsByOrder->flatten(1)->filter(function ($payment) use ($paymentUsername) {
+            return $paymentUsername === null || $payment->usuario === $paymentUsername;
+        });
+
+        return [
+            'totalVendido' => round((float) $payments->sum('monto'), 2),
+            'cuentasCerradas' => $orders->count(),
+            'efectivo' => round((float) $payments->where('metodo_pago', 'efectivo')->sum('monto'), 2),
+            'tarjeta' => round((float) $payments->where('metodo_pago', 'tarjeta')->sum('monto'), 2),
+        ];
     }
 
     private function utcDateBounds(string $startDate, string $endDate): array

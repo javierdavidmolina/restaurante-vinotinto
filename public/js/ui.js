@@ -209,14 +209,33 @@
     document.getElementById("resumen-pedidos").textContent = summary.pedidosActivos;
     document.getElementById("resumen-reservas").textContent = summary.reservasHoy;
     document.getElementById("resumen-novedades").textContent = summary.novedadesAbiertas;
-    const salesCard = document.getElementById("resumen-ventas-card");
     const adminDashboard = session.rol === "Administrador";
-    salesCard.hidden = !adminDashboard;
-    document.querySelector(".resumen-grid").classList.toggle("resumen-grid--admin", adminDashboard);
+    const historyAvailable = ROLE_PAGES[session.rol].includes("historial");
+    const salesSection = document.getElementById("inicio-ventas");
+    const adminSales = document.getElementById("resumen-ventas-admin");
+    const historyLink = document.getElementById("ventas-historial-enlace");
+    salesSection.hidden = !adminDashboard && !historyAvailable;
+    adminSales.hidden = !adminDashboard;
+    historyLink.hidden = !historyAvailable;
+
     if (adminDashboard) {
-      document.getElementById("resumen-ventas").textContent =
-        "$" + new Intl.NumberFormat("es-CO", { maximumFractionDigits: 2 }).format(Number(summary.ventasDelDia) || 0);
+      const salesFormatter = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 2 });
+      ["hoy", "semana", "mes", "totales"].forEach(function (period) {
+        const sales = summary.ventas[period];
+        document.getElementById("ventas-" + period + "-total").textContent =
+          "$" + salesFormatter.format(Number(sales.totalVendido) || 0);
+        document.getElementById("ventas-" + period + "-cuentas").textContent =
+          (Number(sales.cuentasCerradas) || 0) + " cuentas";
+
+        const filters = new URLSearchParams({
+          fecha_desde: sales.fechaDesde,
+          fecha_hasta: sales.fechaHasta
+        });
+        document.querySelector('[data-sales-period="' + period + '"]').href =
+          "historial.html?" + filters.toString();
+      });
     }
+
     document.querySelectorAll("[data-summary-page]").forEach(function (link) {
       link.hidden = !ROLE_PAGES[session.rol].includes(link.dataset.summaryPage);
     });

@@ -48,6 +48,26 @@
     return values.year + "-" + values.month + "-" + values.day;
   }
 
+  function isValidDate(value) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value || "")) return false;
+    const date = new Date(value + "T00:00:00.000Z");
+    return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+  }
+
+  function initialDateRange(today) {
+    const parameters = new URLSearchParams(window.location.search);
+    const hasDateParameter = parameters.has("fecha_desde") || parameters.has("fecha_hasta");
+    if (!hasDateParameter) return { fechaDesde: today, fechaHasta: today, invalido: false };
+
+    const fechaDesde = parameters.get("fecha_desde");
+    const fechaHasta = parameters.get("fecha_hasta");
+    if (!isValidDate(fechaDesde) || !isValidDate(fechaHasta) || fechaHasta < fechaDesde) {
+      return { fechaDesde: today, fechaHasta: today, invalido: true };
+    }
+
+    return { fechaDesde: fechaDesde, fechaHasta: fechaHasta, invalido: false };
+  }
+
   function setError(message) {
     const error = document.getElementById("historial-error");
     error.textContent = message || "";
@@ -177,13 +197,14 @@
     if (!session) return;
 
     const today = todayInBogota();
-    document.getElementById("historial-fecha-desde").value = today;
-    document.getElementById("historial-fecha-hasta").value = today;
+    const initialRange = initialDateRange(today);
+    document.getElementById("historial-fecha-desde").value = initialRange.fechaDesde;
+    document.getElementById("historial-fecha-hasta").value = initialRange.fechaHasta;
     document.getElementById("historial-filtros").addEventListener("submit", function (event) {
       event.preventDefault();
       const filters = currentFilters();
-      if (!filters.fecha_desde || !filters.fecha_hasta) {
-        setError("Selecciona las fechas inicial y final.");
+      if (!isValidDate(filters.fecha_desde) || !isValidDate(filters.fecha_hasta)) {
+        setError("Selecciona fechas válidas para el periodo.");
         return;
       }
       if (filters.fecha_hasta < filters.fecha_desde) {
@@ -203,6 +224,9 @@
     });
 
     await loadHistory(currentFilters());
+    if (initialRange.invalido) {
+      setError("El rango de fechas del enlace no es válido. Se muestran las cuentas de hoy.");
+    }
   }
 
   document.addEventListener("DOMContentLoaded", initialize);
