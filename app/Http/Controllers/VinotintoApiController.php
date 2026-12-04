@@ -152,6 +152,57 @@ class VinotintoApiController extends Controller
         ]);
     }
 
+    public function adminProducts(Request $request): JsonResponse
+    {
+        $this->requireRoles($request, ['Administrador']);
+
+        $products = DB::table('Producto')
+            ->orderByRaw(
+                "CASE categoria WHEN 'Entradas' THEN 1 WHEN 'Platos fuertes' THEN 2
+                WHEN 'Bebidas' THEN 3 WHEN 'Postres' THEN 4 ELSE 5 END"
+            )
+            ->orderBy('nombre')
+            ->get()
+            ->map(fn ($product) => [
+                'id' => $product->id_producto,
+                'categoria' => $product->categoria,
+                'nombre' => $product->nombre,
+                'descripcion' => $product->descripcion,
+                'precio' => (int) $product->precio,
+                'activo' => (bool) $product->activo,
+            ])
+            ->all();
+
+        return response()->json(['items' => $products]);
+    }
+
+    public function updateProductStatus(Request $request, string $producto): JsonResponse
+    {
+        $this->requireRoles($request, ['Administrador']);
+
+        $validated = $request->validate([
+            'activo' => ['required', 'boolean'],
+        ]);
+        $product = DB::table('Producto')->where('id_producto', $producto)->first();
+        abort_if(!$product, 404, 'Producto no encontrado.');
+
+        DB::table('Producto')->where('id_producto', $producto)->update([
+            'activo' => (bool) $validated['activo'],
+            'actualizado_en' => now(),
+        ]);
+
+        return response()->json([
+            'item' => [
+                'id' => $product->id_producto,
+                'categoria' => $product->categoria,
+                'nombre' => $product->nombre,
+                'descripcion' => $product->descripcion,
+                'precio' => (int) $product->precio,
+                'activo' => (bool) $validated['activo'],
+            ],
+        ]);
+    }
+
     public function paymentAccounts(Request $request): JsonResponse
     {
         $this->requireRoles($request, ['Administrador', 'Mesero']);

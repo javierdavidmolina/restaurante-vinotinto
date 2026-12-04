@@ -68,6 +68,17 @@
     return request("POST", "/api/pedidos/" + encodeURIComponent(orderId) + "/pagos", payment);
   }
 
+  async function getProducts() {
+    const result = await request("GET", "/api/productos");
+    return Array.isArray(result.items) ? result.items : [];
+  }
+
+  async function setProductActive(productId, active) {
+    return request("PATCH", "/api/productos/" + encodeURIComponent(productId) + "/estado", {
+      activo: active
+    });
+  }
+
   async function fetchResource(key) {
     const resource = RESOURCES[key];
     if (!resource) throw new Error("Recurso de datos desconocido.");
@@ -152,6 +163,9 @@
       Array.from(cache.keys()).forEach(function (key) {
         refresh(key).catch(function (error) {
           console.error("No fue posible actualizar los datos desde el servidor.", error);
+          window.dispatchEvent(new CustomEvent("vinotinto:data-error", {
+            detail: { key: key, message: error.message }
+          }));
         });
       });
     }, 10000);
@@ -164,6 +178,8 @@
     dashboard: dashboard,
     paymentAccounts: paymentAccounts,
     registerPayment: registerPayment,
+    getProducts: getProducts,
+    setProductActive: setProductActive,
     login: login,
     logout: logout,
     load: load

@@ -118,7 +118,15 @@
               <p class="menu-platos__error" id="plato-error" role="alert" hidden></p>
               <button class="btn btn--primario" type="submit">Agregar a la carta</button>
             </form>
-            <div id="menu-categorias" class="menu-categorias"></div>
+            <div class="menu-carga-error tarjeta" id="menu-carga-error" role="alert" hidden>
+              <span class="menu-carga-error__marca" aria-hidden="true">!</span>
+              <div>
+                <strong>No se pudo cargar el menú</strong>
+                <p id="menu-carga-error-mensaje">No se pudo cargar el menú, intenta de nuevo.</p>
+              </div>
+              <button class="btn btn--contorno" id="menu-reintentar" type="button">Reintentar</button>
+            </div>
+            <div id="menu-categorias" class="menu-categorias" hidden></div>
           </div>
 
           <aside class="cuenta tarjeta" aria-labelledby="cuenta-titulo">

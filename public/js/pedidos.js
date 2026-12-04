@@ -4,20 +4,6 @@
   const STORAGE_KEY = window.vinotintoUI.dataKeys.pedidos;
   const MENU_KEY = "vinotinto_menu";
   const CATEGORIES = Object.freeze(["Entradas", "Platos fuertes", "Bebidas", "Postres"]);
-  const DEFAULT_MENU = Object.freeze([
-    { id: "arepa-choclo", categoria: "Entradas", nombre: "Arepitas de choclo", descripcion: "Arepitas doradas con queso campesino y hogao de la casa.", precio: 18000 },
-    { id: "empanadas-vinotinto", categoria: "Entradas", nombre: "Empanaditas Vinotinto", descripcion: "Masa crujiente, carne de res y ají artesanal.", precio: 22000 },
-    { id: "patacones-camarones", categoria: "Entradas", nombre: "Patacones con camarones", descripcion: "Patacón crocante, camarones al ajillo y toque de limón.", precio: 32000 },
-    { id: "ajiaco-santafereño", categoria: "Platos fuertes", nombre: "Ajiaco santafereño", descripcion: "Tres papas, pollo, mazorca, guascas y acompañamientos.", precio: 38000 },
-    { id: "sobrebarriga", categoria: "Platos fuertes", nombre: "Sobrebarriga criolla", descripcion: "Sobrebarriga tierna en salsa criolla, papa y arroz.", precio: 46000 },
-    { id: "trucha-almendras", categoria: "Platos fuertes", nombre: "Trucha a las almendras", descripcion: "Trucha fresca, almendras tostadas y vegetales de temporada.", precio: 52000 },
-    { id: "lomo-vino-tinto", categoria: "Platos fuertes", nombre: "Lomo al vino tinto", descripcion: "Lomo de res a la parrilla con reducción de vino y puré.", precio: 58000 },
-    { id: "limonada-coco", categoria: "Bebidas", nombre: "Limonada de coco", descripcion: "Limón fresco y coco cremoso, servida bien fría.", precio: 14000 },
-    { id: "jugo-lulo", categoria: "Bebidas", nombre: "Jugo natural de lulo", descripcion: "Lulo colombiano preparado en agua o en leche.", precio: 11000 },
-    { id: "agua-gas", categoria: "Bebidas", nombre: "Agua con gas", descripcion: "Agua mineral con gas, botella individual.", precio: 8000 },
-    { id: "tres-leches", categoria: "Postres", nombre: "Torta tres leches", descripcion: "Bizcocho esponjoso, crema suave y canela.", precio: 16000 },
-    { id: "merengon-frutas", categoria: "Postres", nombre: "Merengón de frutas", descripcion: "Merengue artesanal con crema y frutas frescas.", precio: 19000 }
-  ]);
 
   const cart = new Map();
   const moneyFormatter = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 0 });
@@ -29,12 +15,64 @@
     hour12: true
   });
   let session;
+  let menuAvailable = false;
+  let menuLoading = false;
 
   function readMenu() {
     const value = window.vinotintoStorage.get(MENU_KEY);
     return Array.isArray(value) ? value.filter(function (product) {
       return product && typeof product === "object";
-    }) : DEFAULT_MENU.slice();
+    }) : [];
+  }
+
+  function showMenuLoadError(error) {
+    const panel = document.getElementById("menu-carga-error");
+    const categories = document.getElementById("menu-categorias");
+    const detail = error && error.message ? " " + error.message : "";
+    document.getElementById("menu-carga-error-mensaje").textContent =
+      "No se pudo cargar el menú, intenta de nuevo." + detail;
+    panel.hidden = false;
+    categories.hidden = true;
+  }
+
+  function reconcileCartWithMenu() {
+    const activeProducts = new Set(readMenu().map(function (product) { return product.id; }));
+    let removed = 0;
+    Array.from(cart.keys()).forEach(function (productId) {
+      if (!activeProducts.has(productId)) {
+        cart.delete(productId);
+        removed += 1;
+      }
+    });
+    if (removed > 0) {
+      renderCart();
+      window.vinotintoUI.showToast(
+        "Se retiraron de la cuenta " + removed + " producto(s) que ya no están activos.",
+        "error"
+      );
+    }
+  }
+
+  async function loadMenu() {
+    if (menuLoading) return;
+    menuLoading = true;
+    const retry = document.getElementById("menu-reintentar");
+    retry.disabled = true;
+    try {
+      await window.vinotintoStorage.load([MENU_KEY]);
+      menuAvailable = true;
+      document.getElementById("menu-carga-error").hidden = true;
+      document.getElementById("menu-categorias").hidden = false;
+      reconcileCartWithMenu();
+      renderMenu();
+      renderCart();
+    } catch (error) {
+      menuAvailable = false;
+      showMenuLoadError(error);
+    } finally {
+      menuLoading = false;
+      retry.disabled = false;
+    }
   }
 
   function canManageMenu() {
@@ -60,6 +98,7 @@
   }
 
   function renderMenu() {
+    if (!menuAvailable) return;
     const container = document.getElementById("menu-categorias");
     container.replaceChildren();
     const menu = readMenu();
@@ -119,6 +158,7 @@
   }
 
   function addToCart(productId) {
+    if (!menuAvailable) return;
     const product = readMenu().find(function (item) { return item.id === productId; });
     if (!product) return;
     const current = cart.get(productId);
@@ -600,6 +640,11 @@
 
   async function confirmOrder(session) {
     clearError();
+    if (!menuAvailable) {
+      showError("No se pudo cargar el menú, intenta de nuevo antes de confirmar el pedido.");
+      window.vinotintoUI.showToast("No se pudo cargar el menú. Intenta de nuevo.", "error");
+      return;
+    }
     const tableSelect = document.getElementById("mesa");
     const table = tableSelect.value;
     const items = Array.from(cart.values());
@@ -665,12 +710,12 @@
   async function initialize() {
     session = await window.vinotintoUI.protectPage(["Administrador", "Mesero"]);
     if (!session) return;
-    await window.vinotintoStorage.load([MENU_KEY, STORAGE_KEY]);
-    renderMenu();
+    await window.vinotintoStorage.load([STORAGE_KEY]);
     renderCart();
     renderOrderHistory(session);
     document.getElementById("form-plato").hidden = !canManageMenu();
     document.getElementById("form-plato").addEventListener("submit", createDish);
+    document.getElementById("menu-reintentar").addEventListener("click", loadMenu);
     document.getElementById("filtro-pedido").addEventListener("input", function () {
       renderOrderHistory(session);
     });
@@ -684,10 +729,20 @@
     window.addEventListener("storage", function (event) {
       if (event.key === STORAGE_KEY) renderOrderHistory(session);
       if (event.key === MENU_KEY) {
+        menuAvailable = true;
+        document.getElementById("menu-carga-error").hidden = true;
+        document.getElementById("menu-categorias").hidden = false;
+        reconcileCartWithMenu();
         renderMenu();
         renderCart();
       }
     });
+    window.addEventListener("vinotinto:data-error", function (event) {
+      if (!event.detail || event.detail.key !== MENU_KEY) return;
+      menuAvailable = false;
+      showMenuLoadError(event.detail);
+    });
+    await loadMenu();
   }
 
   document.addEventListener("DOMContentLoaded", initialize);
