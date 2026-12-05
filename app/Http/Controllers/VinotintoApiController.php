@@ -6,6 +6,7 @@ use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -95,6 +96,26 @@ class VinotintoApiController extends Controller
 
     public function data(Request $request, string $resource): JsonResponse
     {
+        return $this->resourceResponse($request, $resource);
+    }
+
+    public function orders(Request $request): JsonResponse
+    {
+        return $this->resourceResponse($request, 'pedidos');
+    }
+
+    public function reservations(Request $request): JsonResponse
+    {
+        return $this->resourceResponse($request, 'reservas');
+    }
+
+    public function notices(Request $request): JsonResponse
+    {
+        return $this->resourceResponse($request, 'novedades');
+    }
+
+    private function resourceResponse(Request $request, string $resource): JsonResponse
+    {
         $items = $this->resourceData($request->user(), $resource);
 
         return response()->json(['items' => $items]);
@@ -120,6 +141,28 @@ class VinotintoApiController extends Controller
         return response()->json([
             'items' => $this->resourceData($request->user(), $resource),
             'mappings' => $mappings,
+        ]);
+    }
+
+    public function storeOrder(Request $request): JsonResponse
+    {
+        $this->requireRoles($request, ['Administrador', 'Mesero']);
+
+        $item = DB::transaction(fn () => $this->applyOrderUpsert($request->user(), $request->all(), true));
+
+        return response()->json(['item' => $item], 201, [
+            'Location' => url('/api/pedidos/'.rawurlencode($item['id'])),
+        ]);
+    }
+
+    public function replaceOrder(Request $request, string $pedido): JsonResponse
+    {
+        $this->requireRoles($request, ['Administrador', 'Mesero', 'Chef']);
+        $payload = $request->all();
+        $payload['id'] = $pedido;
+
+        return response()->json([
+            'item' => DB::transaction(fn () => $this->applyOrderUpsert($request->user(), $payload, false, true)),
         ]);
     }
 
@@ -191,24 +234,42 @@ class VinotintoApiController extends Controller
         $validated = $request->validate([
             'activo' => ['required', 'boolean'],
         ]);
-        $product = DB::table('Producto')->where('id_producto', $producto)->first();
-        abort_if(!$product, 404, 'Producto no encontrado.');
-
-        DB::table('Producto')->where('id_producto', $producto)->update([
-            'activo' => (bool) $validated['activo'],
-            'actualizado_en' => now(),
-        ]);
 
         return response()->json([
-            'item' => [
-                'id' => $product->id_producto,
-                'categoria' => $product->categoria,
-                'nombre' => $product->nombre,
-                'descripcion' => $product->descripcion,
-                'precio' => (int) $product->precio,
-                'activo' => (bool) $validated['activo'],
-            ],
+            'item' => $this->setProductActive($producto, (bool) $validated['activo']),
         ]);
+    }
+
+    public function storeProduct(Request $request): JsonResponse
+    {
+        $this->requireRoles($request, ['Administrador']);
+
+        $item = DB::transaction(fn () => $this->saveMenuProduct($request->all(), true, true));
+
+        return response()->json(['item' => $item], 201, [
+            'Location' => url('/api/productos/'.rawurlencode($item['id'])),
+        ]);
+    }
+
+    public function replaceProduct(Request $request, string $producto): JsonResponse
+    {
+        $this->requireRoles($request, ['Administrador']);
+        abort_if(!DB::table('Producto')->where('id_producto', $producto)->exists(), 404, 'Producto no encontrado.');
+
+        $item = $request->all();
+        $item['id'] = $producto;
+
+        return response()->json([
+            'item' => $this->saveMenuProduct($item, true),
+        ]);
+    }
+
+    public function deactivateProduct(Request $request, string $producto): Response
+    {
+        $this->requireRoles($request, ['Administrador']);
+        $this->setProductActive($producto, false);
+
+        return response()->noContent();
     }
 
     public function salesHistory(Request $request): JsonResponse
@@ -499,6 +560,53 @@ class VinotintoApiController extends Controller
         return response()->json($result);
     }
 
+    public function storeReservation(Request $request): JsonResponse
+    {
+        $this->requireRoles($request, ['Administrador', 'Mesero']);
+        $item = DB::transaction(fn () => $this->saveReservation($request, $request->all(), null, true));
+
+        return response()->json(['item' => $item], 201, [
+            'Location' => url('/api/reservas/'.rawurlencode($item['id'])),
+        ]);
+    }
+
+    public function replaceReservation(Request $request, string $reserva): JsonResponse
+    {
+        $this->requireRoles($request, ['Administrador', 'Mesero']);
+        $item = DB::transaction(fn () => $this->saveReservation($request, $request->all(), $reserva, false, true));
+
+        return response()->json(['item' => $item]);
+    }
+
+    public function cancelReservation(Request $request, string $reserva): Response
+    {
+        $this->requireRoles($request, ['Administrador', 'Mesero']);
+        DB::transaction(fn () => $this->markReservationCancelled($reserva));
+
+        return response()->noContent();
+    }
+
+    public function storeNotice(Request $request): JsonResponse
+    {
+        $this->requireRoles($request, ['Mesero', 'Chef']);
+        $result = DB::transaction(fn () => $this->saveNotice($request->user(), $request->all(), true));
+        $item = $result['item'];
+
+        return response()->json(['item' => $item], 201, [
+            'Location' => url('/api/novedades/'.rawurlencode($item['ticket'])),
+        ]);
+    }
+
+    public function replaceNotice(Request $request, string $ticket): JsonResponse
+    {
+        $this->requireRoles($request, ['Mesero', 'Chef']);
+        $payload = $request->all();
+        $payload['ticket'] = $ticket;
+        $result = DB::transaction(fn () => $this->saveNotice($request->user(), $payload, false, true));
+
+        return response()->json(['item' => $result['item']]);
+    }
+
     private function userPayload(User $user): array
     {
         $user->loadMissing('role');
@@ -633,6 +741,84 @@ class VinotintoApiController extends Controller
         ])->all();
     }
 
+    private function saveMenuProduct(array $item, bool $requireAllFields = false, bool $createOnly = false): array
+    {
+        $existing = DB::table('Producto')->where('id_producto', $item['id'] ?? '')->first();
+        abort_if($createOnly && $existing, 409, 'El producto ya existe.');
+
+        $rules = [
+            'id' => ['required', 'string', 'max:100'],
+            'nombre' => ['required', 'string', 'max:80'],
+            'descripcion' => ['required', 'string', 'max:240'],
+        ];
+        if (!$existing || $requireAllFields) {
+            $rules += [
+                'categoria' => ['required', Rule::in(self::CATEGORIES)],
+                'precio' => ['required', 'integer', 'min:1', 'max:999999999999'],
+            ];
+        }
+        $validated = Validator::make($item, $rules)->validate();
+
+        if ($existing) {
+            $changes = [
+                'nombre' => $validated['nombre'],
+                'descripcion' => $validated['descripcion'],
+                'actualizado_en' => now(),
+            ];
+            if (array_key_exists('categoria', $validated)) {
+                $changes['categoria'] = $validated['categoria'];
+                $changes['precio'] = $validated['precio'];
+            }
+            DB::table('Producto')->where('id_producto', $validated['id'])->update($changes);
+            $category = $validated['categoria'] ?? $existing->categoria;
+            $price = $validated['precio'] ?? $existing->precio;
+            $active = (bool) $existing->activo;
+        } else {
+            $category = $validated['categoria'];
+            $price = $validated['precio'];
+            $active = true;
+            DB::table('Producto')->insert([
+                'id_producto' => $validated['id'],
+                'categoria' => $category,
+                'nombre' => $validated['nombre'],
+                'descripcion' => $validated['descripcion'],
+                'precio' => $price,
+                'activo' => true,
+                'creado_en' => now(),
+                'actualizado_en' => now(),
+            ]);
+        }
+
+        return [
+            'id' => $validated['id'],
+            'categoria' => $category,
+            'nombre' => $validated['nombre'],
+            'descripcion' => $validated['descripcion'],
+            'precio' => (int) $price,
+            'activo' => $active,
+        ];
+    }
+
+    private function setProductActive(string $producto, bool $active): array
+    {
+        $product = DB::table('Producto')->where('id_producto', $producto)->first();
+        abort_if(!$product, 404, 'Producto no encontrado.');
+
+        DB::table('Producto')->where('id_producto', $producto)->update([
+            'activo' => $active,
+            'actualizado_en' => now(),
+        ]);
+
+        return [
+            'id' => $product->id_producto,
+            'categoria' => $product->categoria,
+            'nombre' => $product->nombre,
+            'descripcion' => $product->descripcion,
+            'precio' => (int) $product->precio,
+            'activo' => $active,
+        ];
+    }
+
     private function syncMenu(Request $request, array $payload): array
     {
         $this->requireRoles($request, ['Administrador']);
@@ -643,49 +829,108 @@ class VinotintoApiController extends Controller
         }
 
         foreach ($payload['upsert'] as $item) {
-            $existing = DB::table('Producto')->where('id_producto', $item['id'] ?? '')->first();
-            $rules = [
-                'id' => ['required', 'string', 'max:100'],
-                'nombre' => ['required', 'string', 'max:80'],
-                'descripcion' => ['required', 'string', 'max:240'],
-            ];
-            if (!$existing) {
-                $rules += [
-                    'categoria' => ['required', Rule::in(self::CATEGORIES)],
-                    'precio' => ['required', 'integer', 'min:1', 'max:999999999999'],
-                ];
-            }
-            $validated = Validator::make($item, $rules)->validate();
-
-            if ($existing) {
-                DB::table('Producto')->where('id_producto', $validated['id'])->update([
-                    'nombre' => $validated['nombre'],
-                    'descripcion' => $validated['descripcion'],
-                    'actualizado_en' => now(),
-                ]);
-                continue;
-            }
-
-            DB::table('Producto')->insert([
-                'id_producto' => $validated['id'],
-                'categoria' => $validated['categoria'],
-                'nombre' => $validated['nombre'],
-                'descripcion' => $validated['descripcion'],
-                'precio' => $validated['precio'],
-                'activo' => true,
-                'creado_en' => now(),
-                'actualizado_en' => now(),
-            ]);
+            $this->saveMenuProduct($item);
         }
 
         return [];
     }
 
+    private function validateOrderPayload(array $item): array
+    {
+        return Validator::make($item, [
+            'id' => ['required', 'string', 'max:100'],
+            'mesa' => ['required', 'integer', 'between:1,10'],
+            'estado' => ['required', Rule::in(['En cocina', 'Listo'])],
+            'items' => ['required', 'array', 'min:1'],
+            'items.*.platoId' => ['required', 'string', 'max:100'],
+            'items.*.cantidad' => ['required', 'integer', 'min:1', 'max:1000'],
+        ])->validate();
+    }
+
+    private function applyOrderUpsert(
+        User $user,
+        array $item,
+        bool $mustCreate = false,
+        bool $mustUpdate = false
+    ): array {
+        $validated = $this->validateOrderPayload($item);
+        $role = $user->role->nombre;
+        $current = DB::table('Pedido')
+            ->where('id_pedido', $validated['id'])
+            ->lockForUpdate()
+            ->first();
+
+        abort_if($mustCreate && $current, 409, 'El pedido ya existe.');
+        abort_if($mustUpdate && !$current, 404, 'Pedido no encontrado.');
+
+        if (!$current) {
+            if (!in_array($role, ['Administrador', 'Mesero'], true)
+                || $validated['estado'] !== 'En cocina') {
+                abort(403, 'No puedes crear pedidos desde esta pantalla.');
+            }
+            $this->storeNewOrder($validated, $user);
+
+            return [
+                'id' => $validated['id'],
+                'mesa' => $validated['mesa'],
+                'estado' => 'En cocina',
+                'usuario' => $user->usuario,
+            ];
+        }
+
+        if ($current->estado === 'Listo') {
+            throw ValidationException::withMessages([
+                'estado' => 'Un pedido listo ya no se puede modificar.',
+            ]);
+        }
+
+        if ($validated['estado'] === 'Listo') {
+            if (!in_array($role, ['Administrador', 'Chef'], true)) {
+                abort(403, 'Solo cocina puede marcar un pedido como listo.');
+            }
+            DB::table('Pedido')->where('id_pedido', $current->id_pedido)->update([
+                'estado' => 'Listo',
+                'hora_finalizacion' => now(),
+            ]);
+
+            return [
+                'id' => $current->id_pedido,
+                'mesa' => (int) $current->mesa,
+                'estado' => 'Listo',
+                'usuario' => $current->usuario,
+            ];
+        }
+
+        if ($current->estado_cuenta === 'cerrada') {
+            throw ValidationException::withMessages([
+                'id' => 'No se pueden agregar ni modificar productos en una cuenta cerrada.',
+            ]);
+        }
+
+        if (!in_array($role, ['Administrador', 'Mesero'], true)
+            || $current->usuario !== $user->usuario) {
+            abort(403, 'Solo puedes editar tus propios pedidos.');
+        }
+
+        $this->replaceOrderItems($current, $validated);
+        DB::table('Pedido')->where('id_pedido', $current->id_pedido)->update([
+            'mesa' => $validated['mesa'],
+            'total' => $this->orderTotal($current->id_pedido),
+            'actualizado_en' => now(),
+        ]);
+
+        return [
+            'id' => $current->id_pedido,
+            'mesa' => $validated['mesa'],
+            'estado' => 'En cocina',
+            'usuario' => $current->usuario,
+        ];
+    }
+
     private function syncOrders(Request $request, array $payload): array
     {
         $user = $request->user();
-        $role = $user->role->nombre;
-        if (!in_array($role, ['Administrador', 'Mesero', 'Chef'], true)) {
+        if (!in_array($user->role->nombre, ['Administrador', 'Mesero', 'Chef'], true)) {
             abort(403);
         }
         if ($payload['delete']) {
@@ -694,65 +939,9 @@ class VinotintoApiController extends Controller
             ]);
         }
 
-        DB::transaction(function () use ($payload, $user, $role) {
+        DB::transaction(function () use ($payload, $user) {
             foreach ($payload['upsert'] as $item) {
-                $validated = Validator::make($item, [
-                    'id' => ['required', 'string', 'max:100'],
-                    'mesa' => ['required', 'integer', 'between:1,10'],
-                    'estado' => ['required', Rule::in(['En cocina', 'Listo'])],
-                    'items' => ['required', 'array', 'min:1'],
-                    'items.*.platoId' => ['required', 'string', 'max:100'],
-                    'items.*.cantidad' => ['required', 'integer', 'min:1', 'max:1000'],
-                ])->validate();
-
-                $current = DB::table('Pedido')
-                    ->where('id_pedido', $validated['id'])
-                    ->lockForUpdate()
-                    ->first();
-
-                if (!$current) {
-                    if (!in_array($role, ['Administrador', 'Mesero'], true)
-                        || $validated['estado'] !== 'En cocina') {
-                        abort(403, 'No puedes crear pedidos desde esta pantalla.');
-                    }
-                    $this->storeNewOrder($validated, $user);
-                    continue;
-                }
-
-                if ($current->estado === 'Listo') {
-                    throw ValidationException::withMessages([
-                        'estado' => 'Un pedido listo ya no se puede modificar.',
-                    ]);
-                }
-
-                if ($validated['estado'] === 'Listo') {
-                    if (!in_array($role, ['Administrador', 'Chef'], true)) {
-                        abort(403, 'Solo cocina puede marcar un pedido como listo.');
-                    }
-                    DB::table('Pedido')->where('id_pedido', $current->id_pedido)->update([
-                        'estado' => 'Listo',
-                        'hora_finalizacion' => now(),
-                    ]);
-                    continue;
-                }
-
-                if ($current->estado_cuenta === 'cerrada') {
-                    throw ValidationException::withMessages([
-                        'id' => 'No se pueden agregar ni modificar productos en una cuenta cerrada.',
-                    ]);
-                }
-
-                if (!in_array($role, ['Administrador', 'Mesero'], true)
-                    || $current->usuario !== $user->usuario) {
-                    abort(403, 'Solo puedes editar tus propios pedidos.');
-                }
-
-                $this->replaceOrderItems($current, $validated);
-                DB::table('Pedido')->where('id_pedido', $current->id_pedido)->update([
-                    'mesa' => $validated['mesa'],
-                    'total' => $this->orderTotal($current->id_pedido),
-                    'actualizado_en' => now(),
-                ]);
+                $this->applyOrderUpsert($user, $item);
             }
         });
 
@@ -956,6 +1145,111 @@ class VinotintoApiController extends Controller
             : null;
     }
 
+    private function reservationStateValues(string $state, ?object $current): array
+    {
+        return [
+            'estado' => $state,
+            'actualizada_en' => $current ? now() : null,
+            'cancelada_en' => $state === 'Cancelada'
+                ? ($current?->cancelada_en ?? now())
+                : null,
+        ];
+    }
+
+    private function saveReservation(
+        Request $request,
+        array $item,
+        ?string $resourceId = null,
+        bool $mustCreate = false,
+        bool $mustUpdate = false
+    ): array {
+        if ($resourceId !== null) {
+            $item['id'] = $resourceId;
+        }
+        $validated = Validator::make($item, [
+            'id' => ['required', 'string', 'max:100'],
+            'nombre' => ['required', 'string', 'max:80'],
+            'fecha' => ['required', 'date_format:Y-m-d'],
+            'hora' => ['required', Rule::in(self::TIME_SLOTS)],
+            'personas' => ['required', 'integer', 'between:1,12'],
+            'mesa' => ['required', 'integer', 'between:1,10'],
+            'estado' => ['required', Rule::in(['Confirmada', 'Cancelada'])],
+        ])->validate();
+
+        $current = DB::table('Reserva')
+            ->where('id_reserva', $validated['id'])
+            ->lockForUpdate()
+            ->first();
+        abort_if($mustCreate && $current, 409, 'La reserva ya existe.');
+        abort_if($mustUpdate && !$current, 404, 'Reserva no encontrada.');
+
+        $capacity = DB::table('Mesa')->where('numero', $validated['mesa'])->value('capacidad');
+        if (!$capacity || $validated['personas'] > $capacity) {
+            throw ValidationException::withMessages([
+                'personas' => 'La mesa no tiene capacidad para ese grupo.',
+            ]);
+        }
+
+        if ($validated['estado'] === 'Confirmada') {
+            $conflict = DB::table('Reserva')
+                ->where('mesa', $validated['mesa'])
+                ->where('fecha', $validated['fecha'])
+                ->where('hora', $validated['hora'])
+                ->where('estado', 'Confirmada')
+                ->when($current, fn ($query) => $query->where('id_reserva', '<>', $current->id_reserva))
+                ->exists();
+            if ($conflict) {
+                throw ValidationException::withMessages([
+                    'hora' => 'La mesa ya está reservada en ese horario.',
+                ]);
+            }
+        }
+
+        $values = [
+            'nombre' => $validated['nombre'],
+            'fecha' => $validated['fecha'],
+            'hora' => $validated['hora'].':00',
+            'personas' => $validated['personas'],
+            'mesa' => $validated['mesa'],
+            'duracion_minutos' => 120,
+            'usuario' => $current?->usuario ?? $request->user()->usuario,
+        ] + $this->reservationStateValues($validated['estado'], $current);
+
+        if ($current) {
+            DB::table('Reserva')->where('id_reserva', $current->id_reserva)->update($values);
+        } else {
+            DB::table('Reserva')->insert($values + [
+                'id_reserva' => $validated['id'],
+                'creada_en' => now(),
+            ]);
+        }
+
+        return [
+            'id' => $validated['id'],
+            'nombre' => $validated['nombre'],
+            'fecha' => $validated['fecha'],
+            'hora' => $validated['hora'],
+            'personas' => $validated['personas'],
+            'mesa' => $validated['mesa'],
+            'estado' => $validated['estado'],
+        ];
+    }
+
+    private function markReservationCancelled(string $id): void
+    {
+        $current = DB::table('Reserva')
+            ->where('id_reserva', $id)
+            ->lockForUpdate()
+            ->first();
+        abort_if(!$current, 404, 'Reserva no encontrada.');
+
+        if ($current->estado !== 'Cancelada') {
+            DB::table('Reserva')->where('id_reserva', $id)->update(
+                $this->reservationStateValues('Cancelada', $current)
+            );
+        }
+    }
+
     private function syncReservations(Request $request, array $payload): array
     {
         $this->requireRoles($request, ['Administrador', 'Mesero']);
@@ -966,75 +1260,109 @@ class VinotintoApiController extends Controller
             }
 
             foreach ($payload['upsert'] as $item) {
-                $validated = Validator::make($item, [
-                    'id' => ['required', 'string', 'max:100'],
-                    'nombre' => ['required', 'string', 'max:80'],
-                    'fecha' => ['required', 'date_format:Y-m-d'],
-                    'hora' => ['required', Rule::in(self::TIME_SLOTS)],
-                    'personas' => ['required', 'integer', 'between:1,12'],
-                    'mesa' => ['required', 'integer', 'between:1,10'],
-                    'estado' => ['required', Rule::in(['Confirmada', 'Cancelada'])],
-                ])->validate();
-
-                $current = DB::table('Reserva')
-                    ->where('id_reserva', $validated['id'])
-                    ->lockForUpdate()
-                    ->first();
-                $capacity = DB::table('Mesa')->where('numero', $validated['mesa'])->value('capacidad');
-                if (!$capacity || $validated['personas'] > $capacity) {
-                    throw ValidationException::withMessages([
-                        'personas' => 'La mesa no tiene capacidad para ese grupo.',
-                    ]);
-                }
-
-                if ($validated['estado'] === 'Confirmada') {
-                    $conflict = DB::table('Reserva')
-                        ->where('mesa', $validated['mesa'])
-                        ->where('fecha', $validated['fecha'])
-                        ->where('hora', $validated['hora'])
-                        ->where('estado', 'Confirmada')
-                        ->when($current, fn ($query) => $query->where('id_reserva', '<>', $current->id_reserva))
-                        ->exists();
-                    if ($conflict) {
-                        throw ValidationException::withMessages([
-                            'hora' => 'La mesa ya está reservada en ese horario.',
-                        ]);
-                    }
-                }
-
-                $values = [
-                    'nombre' => $validated['nombre'],
-                    'fecha' => $validated['fecha'],
-                    'hora' => $validated['hora'].':00',
-                    'personas' => $validated['personas'],
-                    'mesa' => $validated['mesa'],
-                    'duracion_minutos' => 120,
-                    'estado' => $validated['estado'],
-                    'usuario' => $current?->usuario ?? $request->user()->usuario,
-                    'actualizada_en' => $current ? now() : null,
-                    'cancelada_en' => $validated['estado'] === 'Cancelada'
-                        ? ($current?->cancelada_en ?? now())
-                        : null,
-                ];
-
-                if ($current) {
-                    DB::table('Reserva')->where('id_reserva', $current->id_reserva)->update($values);
-                } else {
-                    DB::table('Reserva')->insert($values + [
-                        'id_reserva' => $validated['id'],
-                        'creada_en' => now(),
-                    ]);
-                }
+                $this->saveReservation($request, $item);
             }
         });
 
         return [];
     }
 
+    private function validateNoticePayload(array $item, bool $ticketRequired = true): array
+    {
+        $validated = Validator::make($item, [
+            'ticket' => $ticketRequired
+                ? ['required', 'regex:/^NOV-\d{3,}$/', 'max:20']
+                : ['sometimes', 'nullable', 'regex:/^NOV-\d{3,}$/', 'max:20'],
+            'tipo' => ['required', Rule::in(array_keys(self::TICKET_MOTIVES))],
+            'motivo' => ['required', 'string', 'max:120'],
+            'descripcion' => ['nullable', 'string', 'max:1000'],
+            'prioridad' => ['required', Rule::in(['Alta', 'Media', 'Baja'])],
+            'estado' => ['required', Rule::in(['Abierta', 'En gestión', 'Resuelta'])],
+        ])->validate();
+
+        if (!in_array($validated['motivo'], self::TICKET_MOTIVES[$validated['tipo']], true)) {
+            throw ValidationException::withMessages([
+                'motivo' => 'El motivo no corresponde al tipo de novedad.',
+            ]);
+        }
+
+        return $validated;
+    }
+
+    private function saveNotice(
+        User $user,
+        array $item,
+        bool $mustCreate = false,
+        bool $mustUpdate = false
+    ): array {
+        $validated = $this->validateNoticePayload($item, !$mustCreate);
+        $current = isset($validated['ticket'])
+            ? DB::table('Novedad')->where('ticket', $validated['ticket'])->lockForUpdate()->first()
+            : null;
+        abort_if($mustCreate && $current, 409, 'La novedad ya existe.');
+        abort_if($mustUpdate && !$current, 404, 'Novedad no encontrada.');
+
+        $role = $user->role->nombre;
+        if (!$current) {
+            $originalTicket = $validated['ticket'] ?? null;
+            $validated['ticket'] = $this->nextTicketCode();
+            DB::table('Novedad')->insert([
+                'ticket' => $validated['ticket'],
+                'tipo' => $validated['tipo'],
+                'motivo' => $validated['motivo'],
+                'descripcion' => $validated['descripcion'] ?? '',
+                'prioridad' => $validated['prioridad'],
+                'estado' => 'Abierta',
+                'usuario' => $user->usuario,
+                'rol_registro' => $role,
+                'fecha_hora' => now(),
+            ]);
+
+            return [
+                'item' => [
+                    'ticket' => $validated['ticket'],
+                    'tipo' => $validated['tipo'],
+                    'motivo' => $validated['motivo'],
+                    'descripcion' => $validated['descripcion'] ?? '',
+                    'prioridad' => $validated['prioridad'],
+                    'estado' => 'Abierta',
+                    'usuario' => $user->usuario,
+                    'rol' => $role,
+                ],
+                'mappings' => $originalTicket === null ? [] : [$originalTicket => $validated['ticket']],
+            ];
+        }
+
+        DB::table('Novedad')->where('ticket', $validated['ticket'])->update([
+            'tipo' => $validated['tipo'],
+            'motivo' => $validated['motivo'],
+            'descripcion' => $validated['descripcion'] ?? '',
+            'prioridad' => $validated['prioridad'],
+            'estado' => $validated['estado'],
+            'actualizada_en' => now(),
+            'estado_actualizado_en' => $current->estado === $validated['estado']
+                ? $current->estado_actualizado_en
+                : now(),
+        ]);
+
+        return [
+            'item' => [
+                'ticket' => $validated['ticket'],
+                'tipo' => $validated['tipo'],
+                'motivo' => $validated['motivo'],
+                'descripcion' => $validated['descripcion'] ?? '',
+                'prioridad' => $validated['prioridad'],
+                'estado' => $validated['estado'],
+                'usuario' => $current->usuario,
+                'rol' => $current->rol_registro,
+            ],
+            'mappings' => [],
+        ];
+    }
+
     private function syncNotices(Request $request, array $payload): array
     {
         $user = $request->user();
-        $role = $user->role->nombre;
         $this->requireRoles($request, ['Mesero', 'Chef']);
         if ($payload['delete']) {
             throw ValidationException::withMessages([
@@ -1042,54 +1370,11 @@ class VinotintoApiController extends Controller
             ]);
         }
 
-        return DB::transaction(function () use ($payload, $user, $role) {
+        return DB::transaction(function () use ($payload, $user) {
             $mappings = [];
             foreach ($payload['upsert'] as $item) {
-                $validated = Validator::make($item, [
-                    'ticket' => ['required', 'regex:/^NOV-\d{3,}$/', 'max:20'],
-                    'tipo' => ['required', Rule::in(array_keys(self::TICKET_MOTIVES))],
-                    'motivo' => ['required', 'string', 'max:120'],
-                    'descripcion' => ['nullable', 'string', 'max:1000'],
-                    'prioridad' => ['required', Rule::in(['Alta', 'Media', 'Baja'])],
-                    'estado' => ['required', Rule::in(['Abierta', 'En gestión', 'Resuelta'])],
-                ])->validate();
-
-                if (!in_array($validated['motivo'], self::TICKET_MOTIVES[$validated['tipo']], true)) {
-                    throw ValidationException::withMessages([
-                        'motivo' => 'El motivo no corresponde al tipo de novedad.',
-                    ]);
-                }
-
-                $current = DB::table('Novedad')->where('ticket', $validated['ticket'])->first();
-                if (!$current) {
-                    $originalTicket = $validated['ticket'];
-                    $validated['ticket'] = $this->nextTicketCode();
-                    $mappings[$originalTicket] = $validated['ticket'];
-                    DB::table('Novedad')->insert([
-                        'ticket' => $validated['ticket'],
-                        'tipo' => $validated['tipo'],
-                        'motivo' => $validated['motivo'],
-                        'descripcion' => $validated['descripcion'] ?? '',
-                        'prioridad' => $validated['prioridad'],
-                        'estado' => 'Abierta',
-                        'usuario' => $user->usuario,
-                        'rol_registro' => $role,
-                        'fecha_hora' => now(),
-                    ]);
-                    continue;
-                }
-
-                DB::table('Novedad')->where('ticket', $validated['ticket'])->update([
-                    'tipo' => $validated['tipo'],
-                    'motivo' => $validated['motivo'],
-                    'descripcion' => $validated['descripcion'] ?? '',
-                    'prioridad' => $validated['prioridad'],
-                    'estado' => $validated['estado'],
-                    'actualizada_en' => now(),
-                    'estado_actualizado_en' => $current->estado === $validated['estado']
-                        ? $current->estado_actualizado_en
-                        : now(),
-                ]);
+                $result = $this->saveNotice($user, $item);
+                $mappings = array_merge($mappings, $result['mappings']);
             }
 
             return $mappings;
