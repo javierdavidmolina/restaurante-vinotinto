@@ -1,36 +1,36 @@
 # API REST de Vinotinto
 
-Las rutas están declaradas en `routes/web.php` y devuelven JSON. Salvo `/api/session` y `/api/login`, requieren la cookie de sesión de Laravel. En solicitudes autenticadas envía `Accept: application/json`; en métodos que modifican datos, también envía el token CSRF vigente mediante `X-CSRF-TOKEN`.
+Las rutas están declaradas en `routes/web.php` y son atendidas por `App\Http\Controllers\VinotintoApiController`. Salvo `/api/session` y `/api/login`, requieren la cookie de sesión de Laravel. En solicitudes autenticadas envía `Accept: application/json`; en métodos que modifican datos, también envía el token CSRF vigente mediante `X-CSRF-TOKEN`. El mapa de módulos, vistas y persistencia está en [modulos.md](modulos.md).
 
 ## Inventario de endpoints
 
 | Verbo | URL | Descripción | Roles permitidos | Respuesta de éxito | Ruta; método |
 |---|---|---|---|---|---|
-| GET | `/api/session` | Usuario de la sesión y token CSRF | Público | 200 | `web.php:8`; `VinotintoApiController.php:44` |
-| POST | `/api/login` | Iniciar sesión | Público | 200; 401 credenciales incorrectas; 429 demasiados intentos | `web.php:9`; `VinotintoApiController.php:54` |
-| POST | `/api/logout` | Cerrar sesión | Cualquier usuario autenticado | 200 | `web.php:12`; `VinotintoApiController.php:88` |
-| GET | `/api/cuentas` | Cuentas abiertas; Mesero solo ve las propias | Administrador, Mesero | 200 | `web.php:13`; `VinotintoApiController.php:377` |
-| GET | `/api/productos` | Productos, incluidos los inactivos | Administrador | 200 | `web.php:14`; `VinotintoApiController.php:206` |
-| POST | `/api/productos` | Crear producto | Administrador | 201 y `Location`; 409 si ya existe | `web.php:15`; `VinotintoApiController.php:243` |
-| PUT | `/api/productos/{producto}` | Reemplazar los campos editables del producto | Administrador | 200 | `web.php:16`; `VinotintoApiController.php:254` |
-| DELETE | `/api/productos/{producto}` | Desactivar producto, sin borrar el registro | Administrador | 204 | `web.php:17`; `VinotintoApiController.php:267` |
-| PATCH | `/api/productos/{producto}/estado` | Cambiar el estado activo del producto | Administrador | 200 | `web.php:18`; `VinotintoApiController.php:230` |
-| GET | `/api/pedidos` | Consultar pedidos; Mesero solo ve los propios | Administrador, Mesero, Chef | 200 | `web.php:19`; `VinotintoApiController.php:102` |
-| POST | `/api/pedidos` | Crear pedido en cocina | Administrador, Mesero | 201 y `Location`; 409 si ya existe | `web.php:20`; `VinotintoApiController.php:147` |
-| PUT | `/api/pedidos/{pedido}` | Reemplazar pedido propio; Administrador/Chef pueden marcarlo Listo | Administrador, Mesero, Chef, con reglas de propiedad/estado | 200 | `web.php:21`; `VinotintoApiController.php:158` |
-| GET | `/api/historial` | Historial de cuentas cerradas; Mesero ve pagos propios | Administrador, Mesero | 200 | `web.php:22`; `VinotintoApiController.php:275` |
-| GET | `/api/pagos` | Alias de la consulta de cuentas abiertas | Administrador, Mesero | 200 | `web.php:23`; `VinotintoApiController.php:377` |
-| GET | `/api/reservas` | Consultar reservas | Administrador, Mesero | 200 | `web.php:24`; `VinotintoApiController.php:107` |
-| POST | `/api/reservas` | Crear reserva | Administrador, Mesero | 201 y `Location`; 409 si ya existe | `web.php:25`; `VinotintoApiController.php:563` |
-| PUT | `/api/reservas/{reserva}` | Reemplazar reserva | Administrador, Mesero | 200 | `web.php:26`; `VinotintoApiController.php:573` |
-| DELETE | `/api/reservas/{reserva}` | Cancelar reserva y conservar el registro | Administrador, Mesero | 204 | `web.php:27`; `VinotintoApiController.php:581` |
-| GET | `/api/novedades` | Consultar tickets de novedades | Mesero, Chef | 200 | `web.php:28`; `VinotintoApiController.php:112` |
-| POST | `/api/novedades` | Crear ticket de novedad; el servidor asigna el ticket definitivo | Mesero, Chef | 201 y `Location`; 409 si el ticket ya existe | `web.php:29`; `VinotintoApiController.php:589` |
-| PUT | `/api/novedades/{ticket}` | Reemplazar una novedad existente | Mesero, Chef | 200 | `web.php:30`; `VinotintoApiController.php:600` |
-| POST | `/api/pedidos/{pedido}/pagos` | Registrar un pago o abono | Administrador, Mesero | 200 | `web.php:31`; `VinotintoApiController.php:444` |
-| GET | `/api/data/{resource}` | Consulta heredada de `menu`, `pedidos`, `reservas` o `novedades` | Según recurso, ver abajo | 200 | `web.php:32`; `VinotintoApiController.php:97` |
-| PUT | `/api/data/{resource}` | Sincronización heredada por lotes (`upsert` y `delete`) | Según recurso, ver abajo | 200 | `web.php:34`; `VinotintoApiController.php:124` |
-| GET | `/api/dashboard` | Resumen operativo; ventas solo se incluyen para Administrador | Administrador, Mesero, Chef | 200 | `web.php:36`; `VinotintoApiController.php:169` |
+| GET | `/api/session` | Usuario de la sesión y token CSRF | Público | 200 | `web.php`; `session` |
+| POST | `/api/login` | Iniciar sesión | Público | 200; 401 credenciales incorrectas; 429 demasiados intentos | `web.php`; `login` |
+| POST | `/api/logout` | Cerrar sesión | Cualquier usuario autenticado | 200 | `web.php`; `logout` |
+| GET | `/api/cuentas` | Cuentas abiertas; Mesero solo ve las propias | Administrador, Mesero | 200 | `web.php`; `paymentAccounts` |
+| GET | `/api/productos` | Productos, incluidos los inactivos | Administrador | 200 | `web.php`; `adminProducts` |
+| POST | `/api/productos` | Crear producto | Administrador | 201 y `Location`; 409 si ya existe | `web.php`; `storeProduct` |
+| PUT | `/api/productos/{producto}` | Reemplazar los campos editables del producto | Administrador | 200 | `web.php`; `replaceProduct` |
+| DELETE | `/api/productos/{producto}` | Desactivar producto, sin borrar el registro | Administrador | 204 | `web.php`; `deactivateProduct` |
+| PATCH | `/api/productos/{producto}/estado` | Cambiar el estado activo del producto | Administrador | 200 | `web.php`; `updateProductStatus` |
+| GET | `/api/pedidos` | Consultar pedidos; Mesero solo ve los propios | Administrador, Mesero, Chef | 200 | `web.php`; `orders` |
+| POST | `/api/pedidos` | Crear pedido en cocina | Administrador, Mesero | 201 y `Location`; 409 si ya existe | `web.php`; `storeOrder` |
+| PUT | `/api/pedidos/{pedido}` | Reemplazar pedido propio; Administrador/Chef pueden marcarlo Listo | Administrador, Mesero, Chef, con reglas de propiedad/estado | 200 | `web.php`; `replaceOrder` |
+| GET | `/api/historial` | Historial de cuentas cerradas; Mesero ve pagos propios | Administrador, Mesero | 200 | `web.php`; `salesHistory` |
+| GET | `/api/pagos` | Alias de la consulta de cuentas abiertas | Administrador, Mesero | 200 | `web.php`; `paymentAccounts` |
+| GET | `/api/reservas` | Consultar reservas | Administrador, Mesero | 200 | `web.php`; `reservations` |
+| POST | `/api/reservas` | Crear reserva | Administrador, Mesero | 201 y `Location`; 409 si ya existe | `web.php`; `storeReservation` |
+| PUT | `/api/reservas/{reserva}` | Reemplazar reserva | Administrador, Mesero | 200 | `web.php`; `replaceReservation` |
+| DELETE | `/api/reservas/{reserva}` | Cancelar reserva y conservar el registro | Administrador, Mesero | 204 | `web.php`; `cancelReservation` |
+| GET | `/api/novedades` | Consultar tickets de novedades | Mesero, Chef | 200 | `web.php`; `notices` |
+| POST | `/api/novedades` | Crear ticket de novedad; el servidor asigna el ticket definitivo | Mesero, Chef | 201 y `Location`; 409 si el ticket ya existe | `web.php`; `storeNotice` |
+| PUT | `/api/novedades/{ticket}` | Reemplazar una novedad existente | Mesero, Chef | 200 | `web.php`; `replaceNotice` |
+| POST | `/api/pedidos/{pedido}/pagos` | Registrar un pago o abono | Administrador, Mesero | 200 | `web.php`; `storePayment` |
+| GET | `/api/data/{resource}` | Consulta heredada de `menu`, `pedidos`, `reservas` o `novedades` | Según recurso, ver abajo | 200 | `web.php`; `data` |
+| PUT | `/api/data/{resource}` | Sincronización heredada por lotes (`upsert` y `delete`) | Según recurso, ver abajo | 200 | `web.php`; `sync` |
+| GET | `/api/dashboard` | Resumen operativo; ventas solo se incluyen para Administrador | Administrador, Mesero, Chef | 200 | `web.php`; `dashboard` |
 
 Para `/api/data/{resource}`, los permisos son: `menu` (Administrador/Mesero), `pedidos` (Administrador/Mesero/Chef), `reservas` (Administrador/Mesero) y `novedades` (Mesero/Chef). Las rutas bajo el grupo `auth` aplican el middleware de sesión autenticada. Los métodos también validan permisos por rol y propiedad; por eso un rol listado puede tener restricciones adicionales para una operación específica.
 

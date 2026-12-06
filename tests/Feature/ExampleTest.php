@@ -19,6 +19,38 @@ class ExampleTest extends TestCase
         $response->assertRedirect('/index.html');
     }
 
+    public function test_frontend_pages_are_rendered_from_blade_views(): void
+    {
+        foreach ([
+            '/index.html',
+            '/dashboard.html',
+            '/cocina.html',
+            '/historial.html',
+            '/menu.html',
+            '/novedades.html',
+            '/pagos.html',
+            '/pedidos.html',
+            '/reservas.html',
+            '/404.html',
+            '/500.html',
+        ] as $path) {
+            $response = $this->get($path)->assertOk();
+
+            $this->assertMatchesRegularExpression(
+                '/<link rel="stylesheet" href="[^"]*\/css\/identidad\.css">/',
+                $response->getContent()
+            );
+        }
+    }
+
+    public function test_unknown_pages_use_the_custom_blade_error_view(): void
+    {
+        $this->get('/pagina-inexistente')
+            ->assertNotFound()
+            ->assertSee('Esta mesa no existe')
+            ->assertSee('/css/identidad.css');
+    }
+
     public function test_a_user_can_log_in_and_read_their_orders(): void
     {
         $this->seed();
