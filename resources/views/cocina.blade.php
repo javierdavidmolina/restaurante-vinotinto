@@ -9,17 +9,17 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;700&family=Lato:ital,wght@0,300;0,400;0,700;1,400&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/identidad.css">
-  <link rel="stylesheet" href="css/app.css">
-  <script src="js/storage.js" defer></script>
-  <script src="js/ui.js" defer></script>
-  <script src="js/cocina.js" defer></script>
+  <link rel="stylesheet" href="{{ asset('css/identidad.css') }}">
+  <link rel="stylesheet" href="{{ asset('css/app.css') }}">
+  <script src="{{ asset('js/storage.js') }}" defer></script>
+  <script src="{{ asset('js/ui.js') }}" defer></script>
+  <script src="{{ asset('js/cocina.js') }}" defer></script>
 </head>
 <body class="app-shell" data-page="cocina">
   <header class="app-header">
     <div class="app-header__marca">
       <a class="app-header__logo-link" href="dashboard.html" aria-label="Restaurante Vinotinto, inicio">
-        <img class="app-header__logo" src="img/logo.png" alt="">
+        <img class="app-header__logo" src="{{ asset('img/logo.png') }}" alt="">
       </a>
       <span class="app-header__nombre">Restaurante <strong>Vinotinto</strong></span>
     </div>

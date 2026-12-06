@@ -9,16 +9,18 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;700&family=Lato:ital,wght@0,300;0,400;0,700;1,400&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/identidad.css">
-  <link rel="stylesheet" href="css/app.css">
-  <script src="js/storage.js" defer></script>
+  <link rel="stylesheet" href="{{ asset('css/identidad.css') }}">
+  <link rel="stylesheet" href="{{ asset('css/app.css') }}">
+  <script src="{{ asset('js/storage.js') }}" defer></script>
   <script>
     document.addEventListener("DOMContentLoaded", function () {
       const session = window.vinotintoStorage.get("vinotinto_session");
       const roles = { admin: "Administrador", mesero: "Mesero", chef: "Chef" };
       const hasSession = session && typeof session === "object"
         && roles[session.usuario] === session.rol;
-      document.getElementById("error-inicio").href = hasSession ? "dashboard.html" : "index.html";
+      document.getElementById("error-inicio").href = hasSession
+        ? "{{ url('/dashboard.html') }}"
+        : "{{ url('/index.html') }}";
     });
   </script>
 </head>
@@ -28,7 +30,7 @@
     <span class="error-ornamento error-ornamento--dos" aria-hidden="true">✧</span>
     <section class="error-tarjeta" aria-labelledby="error-titulo">
       <div class="error-logo-marco">
-        <img src="img/logo.png" alt="Emblema del Restaurante Vinotinto">
+        <img src="{{ asset('img/logo.png') }}" alt="Emblema del Restaurante Vinotinto">
       </div>
       <p class="etiqueta">Restaurante Vinotinto · Bogotá</p>
       <p class="error-numero" aria-label="Error 404">404</p>
@@ -46,8 +48,8 @@
         </svg>
       </div>
       <div class="error-acciones">
-        <a class="btn btn--dorado" id="error-inicio" href="index.html">Volver al inicio</a>
-        <a class="btn btn--contorno" href="index.html">Iniciar sesión</a>
+        <a class="btn btn--dorado" id="error-inicio" href="{{ url('/index.html') }}">Volver al inicio</a>
+        <a class="btn btn--contorno" href="{{ url('/index.html') }}">Iniciar sesión</a>
       </div>
       <p class="error-pie"><span>✦</span> Una mesa siempre te espera en Vinotinto <span>✦</span></p>
     </section>

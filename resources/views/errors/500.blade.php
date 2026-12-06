@@ -9,8 +9,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;700&family=Lato:ital,wght@0,300;0,400;0,700;1,400&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/identidad.css">
-  <link rel="stylesheet" href="css/app.css">
+  <link rel="stylesheet" href="{{ asset('css/identidad.css') }}">
+  <link rel="stylesheet" href="{{ asset('css/app.css') }}">
 </head>
 <body class="error-pagina seccion--oscura">
   <main class="error-marco">
@@ -18,7 +18,7 @@
     <span class="error-ornamento error-ornamento--dos" aria-hidden="true">✧</span>
     <section class="error-tarjeta error-tarjeta--servidor" aria-labelledby="error-titulo">
       <div class="error-logo-marco">
-        <img src="img/logo.png" alt="Emblema del Restaurante Vinotinto">
+        <img src="{{ asset('img/logo.png') }}" alt="Emblema del Restaurante Vinotinto">
       </div>
       <p class="etiqueta">Restaurante Vinotinto · Bogotá</p>
       <p class="error-numero" aria-label="Error 500">500</p>
@@ -43,7 +43,7 @@
       </div>
       <div class="error-acciones">
         <button class="btn btn--dorado" id="error-reintentar" type="button">Reintentar</button>
-        <a class="btn btn--contorno" href="index.html">Ir al inicio</a>
+        <a class="btn btn--contorno" href="{{ url('/index.html') }}">Ir al inicio</a>
       </div>
       <p class="error-pie"><span>✦</span> Gracias por tu paciencia <span>✦</span></p>
     </section>
