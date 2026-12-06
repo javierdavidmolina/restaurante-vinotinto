@@ -50,6 +50,9 @@ CREATE TABLE IF NOT EXISTS Pedido (
     hora_finalizacion DATETIME NULL,
     actualizado_en DATETIME NULL,
     total DECIMAL(12, 0) UNSIGNED NOT NULL DEFAULT 0,
+    estado_cuenta VARCHAR(255) NOT NULL DEFAULT 'abierta',
+    descuento DOUBLE(8, 2) NOT NULL DEFAULT 0,
+    fecha_cierre VARCHAR(255) NULL,
     FOREIGN KEY (mesa) REFERENCES Mesa(numero),
     FOREIGN KEY (usuario) REFERENCES Usuario(usuario),
     INDEX idx_pedido_estado_hora (estado, hora_entrada),
@@ -136,6 +139,17 @@ CREATE TABLE IF NOT EXISTS Novedad (
             'Otro'
         ))
     )
+);
+
+CREATE TABLE IF NOT EXISTS Pago (
+    id_pago BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    id_pedido VARCHAR(100) NOT NULL,
+    metodo_pago VARCHAR(255) NOT NULL,
+    monto DOUBLE(8, 2) NOT NULL,
+    es_abono BOOLEAN NOT NULL DEFAULT FALSE,
+    fecha_pago VARCHAR(255) NOT NULL,
+    usuario VARCHAR(255) NOT NULL,
+    FOREIGN KEY (id_pedido) REFERENCES Pedido(id_pedido)
 );
 
 CREATE TABLE IF NOT EXISTS Secuencia (
